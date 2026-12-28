@@ -1978,9 +1978,9 @@ function parseDistanceAt(text, index, limit = 320) {
   const wordUnit = String.raw`(\d[\d,]*(?:\.\d+)?(?:\s+\d+\s*\/\s*\d+)?)\s*(?:\)\s*,?\s*|\.?)(FEET|FOOT|FT|VARAS?|VRS\.?|VR\.?\b|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b)`;
   const quoteUnit = String.raw`(\d[\d,]*(?:\.\d+)?)\s*([''’"”])`;
 
-  // "a distance of 200.00 feet" wins outright — it is unambiguous.
-  const distOf = win.match(new RegExp(String.raw`(?:A\s+DISTANCE\s+OF|DISTANCE\s+OF)\s*` + wordUnit, 'i'))
-    || win.match(new RegExp(String.raw`(?:A\s+DISTANCE\s+OF|DISTANCE\s+OF)\s*` + quoteUnit, 'i'));
+  // "a distance of 200.00 feet" wins outright — unless it is a running total ("giving a total distance of 287.89 ft.").
+  const distOf = win.match(new RegExp(String.raw`(?:A\s+DISTANCE\s+OF|(?<!\b(?:TOTAL|COMBINED|AGGREGATE)\s+)DISTANCE\s+OF)\s*` + wordUnit, 'i'))
+    || win.match(new RegExp(String.raw`(?:A\s+DISTANCE\s+OF|(?<!\b(?:TOTAL|COMBINED|AGGREGATE)\s+)DISTANCE\s+OF)\s*` + quoteUnit, 'i'));
   // otherwise prefer explicit linear unit words over quote marks (so "1/2\" iron rod" never beats "200.00 feet")
   // and skip spatial offsets like "110.00 feet North of said South line".
   let adjacentWord = null;
@@ -2201,7 +2201,8 @@ function parseCourses(input, opts = {}) {
     }
   }
 
-  const excMatch = !opts.isException ? text.match(/\b(?:LESS\s+AND\s+EXCEPT|SAVE\s+AND\s+EXCEPT|EXCEPTING\s+THEREFROM)\b/i) : null;
+  const EXC_PATTERN = String.raw`\b(?:LESS\s+AND\s+EXCEPT(?:ING)?|SAVE\s+AND\s+EXCEPT(?:ING)?|EXCEPTING\s+THEREFROM|(?:EXCEPTING|EXCEPT)(?!\s+(?:AS\s+(?:NOTED|SHOWN|STATED|SET\s+FORTH|AFORESAID|HEREIN)|TO\s+THE\s+EXTENT|FOR\s+)))\b`;
+  const excMatch = !opts.isException ? text.match(new RegExp(EXC_PATTERN, 'i')) : null;
   if (excMatch && excMatch.index > 20) {
     const firstPb = pbAll.length ? pbAll[0].index : 0;
     if (!pbAll.length || excMatch.index > firstPb || (beginAt0 >= 0 && excMatch.index > beginAt0)) {
@@ -2348,6 +2349,8 @@ function parseCourses(input, opts = {}) {
     const at = bm.index + bm[1].length;
     if (!inWindow(at)) continue;
     if (inCurveSpan(at)) continue;
+    // Skip possessive "'s" (e.g. "LINTON'S LANE", "OWNER'S LINE", "CLERK'S OFFICE")
+    if (at > 1 && /[A-Za-z]['\u2019]$/.test(text.slice(at - 2, at)) && /^[Ss](?![A-Za-z])/.test(text.slice(at, at + 2))) continue;
 
     // Skip parenthetical reference/measured annotations like "(measured: S 12°29'40\" W, 198.04 feet)"
     const preParen = text.slice(Math.max(0, at - 40), at);
@@ -2379,7 +2382,9 @@ function parseCourses(input, opts = {}) {
 
     const gap = text.slice(prevEnd, at);
     const hasThence = /\bTHENCE\b/i.test(gap);
-    const tieIsh = /\b(?:FROM\s+WHICH|WHENCE|BEARS?|BEARING)\b/i.test(gap);
+    const beingTie = /\b(?:SAID|THIS|WHICH|THE)\s+(?:PIPE|PIN|POINT|CORNER|IRON|ROD|REBAR|STONE|STAKE|MARKER|MONUMENT|POST|TREE|CAP)(?:\s+\w+){0,2}\s+BEING\s*$/i.test(gap)
+      || (/\bBEING\s*$/i.test(gap) && /\bFROM\b/i.test(text.slice(at, at + 120).split(/\bTHENCE\b|;/i)[0]));
+    const tieIsh = /\b(?:FROM\s+WHICH|WHENCE|BEARS?|BEARING)\b/i.test(gap) || beingTie;
     if (tieIsh && !hasThence) {
       const restTie = text.slice(at);
       const stop = restTie.search(/\bTHENCE\b|;|\.\s+[A-Z]/i);
@@ -2525,7 +2530,7 @@ function parseCourses(input, opts = {}) {
   const exceptions = [];
   let netStatedAcres = null;
   if (!opts.isException && excMatch && windowEnd <= excMatch.index) {
-    const excRx = /\b(?:LESS\s+AND\s+EXCEPT|SAVE\s+AND\s+EXCEPT|EXCEPTING\s+THEREFROM)\b/gi;
+    const excRx = new RegExp(EXC_PATTERN, 'gi');
     excRx.lastIndex = windowEnd;
     const excMatches = [];
     let em;
