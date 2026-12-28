@@ -1786,6 +1786,24 @@ function num(s) {
   return Number(String(s).replace(/,/g, ''));
 }
 
+function numFrac(s) {
+  if (s === undefined || s === null) return NaN;
+  const fm = String(s).trim().match(/^([\d,]+(?:\.\d+)?)\s+(\d+)\s*\/\s*(\d+)$/);
+  if (fm) {
+    const den = Number(fm[3]);
+    return den ? num(fm[1]) + Number(fm[2]) / den : NaN;
+  }
+  return num(s);
+}
+
+const WORD_NUMS = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const WORD_NUM_RE = /\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s]+(one|two|three|four|five|six|seven|eight|nine))?\b(?=\s*(?:DEG(?:REES?)?|MIN(?:UTES?)?|SEC(?:ONDS?)?)\b)|\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b(?=\s*(?:DEG(?:REES?)?|MIN(?:UTES?)?|SEC(?:ONDS?)?)\b)/gi;
+
 /** The matched bearing angle must begin after clean punctuation/whitespace,
  *  not in the middle of another word (guard against "...recorded 2003 East"). */
 function backStartIsClean(back, m) {
@@ -1804,10 +1822,17 @@ function backStartIsClean(back, m) {
 function parseBearingAt(text, index, opts = {}) {
   const allowReversed = opts.allowReversed !== false;
   const allowQuadrantOnly = opts.allowQuadrantOnly !== false;
-  const rest = String(text).slice(index, index + 120)
+  const rest = String(text).slice(index, index + 140)
     .replace(/(\d{1,3})-([0-5]?\d)-([0-5]?\d)(?=(?:\.\d+)?\s*["']?\s*[EW])/gi, '$1 $2 $3')
+    .replace(/(\d{1,3})-([0-5]?\d)(?=\s*[']?\s*(?:EAST|WEST|E|W)(?![A-Za-z]))/gi, '$1 $2')
     .replace(/[\u2018\u2019\u02bc\u2032\u02b9\u2035]/g, "'").replace(/[\u201c\u201d\u2033\u02ba\u2036]/g, '"').replace(/[\u00ba\u02da\^]/g, '\u00b0')
-    .replace(/([\u00b0'])-(?=\d)/g, '$1 ');
+    .replace(/([\u00b0'])-(?=\d)/g, '$1 ')
+    .replace(WORD_NUM_RE, (all, tens, ones, single) => {
+      const v = single ? WORD_NUMS[single.toLowerCase()] : (WORD_NUMS[tens.toLowerCase()] + (ones ? WORD_NUMS[ones.toLowerCase()] : 0));
+      const s = String(v);
+      return s + ' '.repeat(Math.max(0, all.length - s.length));
+    })
+    .replace(/((?:\u00b0|DEG(?:REES?)?\.?)\s*)\([^)]{1,80}\)(\s*(?:\d|EAST|WEST|E|W))/gi, (all, a1, a2) => a1 + ' '.repeat(Math.max(0, all.length - a1.length - a2.length)) + a2);
   const m = rest.match(RE_DIR);
   if (!m) {
     const azM = rest.match(new RegExp(String.raw`^\s*(?:AZIMUTH|AZ\.?)\s*[:=]?\s*` + ANGLE_PART + String.raw`\.?`, 'i'));
@@ -1950,7 +1975,7 @@ function parseDistanceAt(text, index, limit = 320) {
   // Stop at the next call or tie clause so we never steal across boundaries.
   const stopIdx = rest.search(/\b(?:THENCE|BEGINNING\s+AT|FROM\s+WHICH|WHENCE)\b/i);
   const win = stopIdx >= 0 ? rest.slice(0, stopIdx) : rest;
-  const wordUnit = String.raw`(\d[\d,]*(?:\.\d+)?)\s*(?:\)\s*,?\s*|\.?)(FEET|FOOT|FT|VARAS?|VRS\.?|VR\.?\b|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b)`;
+  const wordUnit = String.raw`(\d[\d,]*(?:\.\d+)?(?:\s+\d+\s*\/\s*\d+)?)\s*(?:\)\s*,?\s*|\.?)(FEET|FOOT|FT|VARAS?|VRS\.?|VR\.?\b|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b)`;
   const quoteUnit = String.raw`(\d[\d,]*(?:\.\d+)?)\s*([''’"”])`;
 
   // "a distance of 200.00 feet" wins outright — it is unambiguous.
@@ -1983,7 +2008,7 @@ function parseDistanceAt(text, index, limit = 320) {
   }
   const uw = distOf || adjacentWord || adjacentQuote;
   if (uw) {
-    const value = num(distOf ? uw[1] : uw[2]);
+    const value = numFrac(distOf ? uw[1] : uw[2]);
     let unit = distOf ? uw[2] : uw[3];
     const conv = toFeet(value, unit);
     if (isFinite(conv.feet) && conv.feet > 0) {
@@ -2062,12 +2087,12 @@ function parseCurveAt(text, index) {
   };
   const radius = meas([
     String.raw`${NUM}\s*\.?\s*(${curveUnit})?\s*(?:RADIUS|RAD\b)`,
-    String.raw`\bRADIUS\b[\s:=A-Z]{0,12}?${NUM}\s*\.?\s*(${curveUnit})?`,
+    String.raw`\bRADIUS\b[\s:=\-A-Z]{0,12}?${NUM}\s*\.?\s*(${curveUnit})?`,
     String.raw`\bR\s*=\s*${NUM}\s*(${curveUnit})?`,
   ]);
   let arc = meas([
-    String.raw`\bARC\s+(?:LENGTH|DISTANCE)\b[\s:=A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
-    String.raw`\bLENGTH\s+OF\s+(?:THE\s+)?ARC\b[\s:=A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
+    String.raw`\bARC\s+(?:LENGTH|DISTANCE)\b[\s:=\-A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
+    String.raw`\bLENGTH\s+OF\s+(?:THE\s+)?ARC\b[\s:=\-A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
     String.raw`\bARC\s*[=:]\s*${NUM}\s*(${curveUnit})?`,
     String.raw`\bL\s*=\s*${NUM}\s*(${curveUnit})?`,
     String.raw`\bARC\s+OF\s+${NUM}\s*\.?\s*(${curveUnit})?(?!\s*\.?\s*(?:RADIUS|RAD\b))`,
@@ -2163,11 +2188,17 @@ function parseCourses(input, opts = {}) {
   const beginAt0 = beginAtAll.length ? beginAtAll[0].index : -1;
   let synthComm = false;
   if (commIdx < 0 && pbAll.length >= 2 && beginAtAll.length === 1 && beginAt0 >= 0) {
-    // "BEGINNING at the NW corner of Section 14; thence … to the POINT OF BEGINNING; thence …" —
-    // the first leg only walks from the corner to the tract.
-    const f = pbAll[0];
-    const after = text.slice(f.index + f[0].length, f.index + f[0].length + 40);
-    if (f.index > beginAt0 && /\bTHENCE\b/i.test(text.slice(beginAt0, f.index)) && /\bTHENCE\b/i.test(after)) { commIdx = beginAt0; synthComm = true; }
+    // "BEGINNING at the NW corner of Section 14; thence … to the (TRUE) POINT OF BEGINNING; thence …" —
+    // the first leg(s) only walk from the corner to the tract.
+    for (let pi = 0; pi < pbAll.length - 1; pi++) {
+      const f = pbAll[pi];
+      const after = text.slice(f.index + f[0].length, f.index + f[0].length + 45);
+      if (f.index > beginAt0 && /\bTHENCE\b/i.test(text.slice(beginAt0, f.index)) && /\bTHENCE\b/i.test(after)) {
+        commIdx = beginAt0;
+        synthComm = true;
+        break;
+      }
+    }
   }
 
   const excMatch = !opts.isException ? text.match(/\b(?:LESS\s+AND\s+EXCEPT|SAVE\s+AND\s+EXCEPT|EXCEPTING\s+THEREFROM)\b/i) : null;
@@ -2194,6 +2225,7 @@ function parseCourses(input, opts = {}) {
       if (idx >= limit || m.index <= commIdx) continue;
       const before = text.slice(commIdx, m.index);
       if (/^COMMENCI\S*\s+(?:AT\s+)?(?:THE\s+)?(?:ABOVE[-\s]?DESCRIBED\s+|SAID\s+|MAIN\s+)?$/i.test(before)) continue;
+      if (synthComm && !/\bTHENCE\b/i.test(before)) continue;
       const tail = text.slice(idx, idx + 45);
       if (/\b(?:THENCE|BEGINNING\b)/i.test(tail)) { pbEnd = idx; break; }
     }
@@ -2554,6 +2586,11 @@ function parseCourses(input, opts = {}) {
         notes.push(`Exception ${idx + 1} ("${m0[0].toUpperCase()}") has no closed metes-and-bounds boundary and was not subtracted.`);
       }
     });
+  } else if (!opts.isException) {
+    const proseExc = text.slice(windowStart).match(/[;,]\s*(?<!\bOR\s)(LESS|EXCEPT(?:ING)?|SAVING)\s+(?!AND\s+EXCEPT\b)(?:OUT\s+)?((?:THE\s+)?[^;.]{5,120})/i);
+    if (proseExc && !/\bMORE\s+OR\s+LESS\b/i.test(proseExc[0])) {
+      notes.push(`Prose exception noted but not subtracted from the plotted area: "${proseExc[1]} ${proseExc[2].trim().slice(0, 85)}" — verify manually.`);
+    }
   }
 
   const beginMatch = text.match(/BEGINNING\s+(?:AT|at)[^;]{0,220}/i);
