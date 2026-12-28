@@ -1754,9 +1754,9 @@ const ANGLE_PART = String.raw`(\d{1,3}(?:\.\d+)?)\s*(?:\u00b0|DEG(?:REES?)?\.?)?
 
 const RE_DIR = new RegExp(String.raw`^\s*(?:(?:DUE|IN\s+AN?|A|AN|BEARING\s+OF)\s+)?\.?\s*(` + DIRWORD + String.raw`)(?![A-Za-z])\.?`, 'i');
 const RE_ANGLE_DIR = new RegExp(String.raw`^\s*` + ANGLE_PART + String.raw`\s*(EAST|WEST|E|W)(?![A-Za-z])\.?`, 'i');
-const RE_BEARING_SCAN = new RegExp(String.raw`(^|[^A-Za-z])(` + DIRWORD + String.raw`)(?![A-Za-z])`, 'gi');
+const RE_BEARING_SCAN = new RegExp(String.raw`(^|[^A-Za-z])(` + DIRWORD + String.raw`|AZIMUTH|AZ\.?(?=\s*[:=]?\s*\d{1,3}(?:\.\d+)?\s*(?:\u00b0|\^|DEG|'|MIN)))(?![A-Za-z])`, 'gi');
 
-const UNIT_PAT = String.raw`(?:FEET|FOOT|FT|VARAS?|VRS|LINKS?|CHAINS?|RODS?|POLES?|METERS?|METRES?|KILOMETERS?|MILES?|KM|MI|M|')`;
+const UNIT_PAT = String.raw`(?:FEET|FOOT|FT|VARAS?|VRS|VR|LINKS?|CHAINS?|RODS?|POLES?|METERS?|METRES?|KILOMETERS?|MILES?|KM|MI|M|')`;
 const RE_DISTANCE = new RegExp(
   String.raw`^[\s,;:]*?(?:A\s+DISTANCE\s+OF\s+|DISTANCE\s+OF\s+)?(\d[\d,]*(?:\.\d+)?)\s*\.?\s*(` + UNIT_PAT + String.raw`|'')?`, 'i');
 
@@ -1765,8 +1765,8 @@ const CARDINAL = { NORTH: 'N', SOUTH: 'S', EAST: 'E', WEST: 'W', N: 'N', S: 'S',
 const TURN_WORDS = [
   [/\b(?:CURVES?|CURVING)\s+(?:TO\s+)?(?:THE\s+)?RIGHT\b|\bTO\s+(?:THE\s+)?RIGHT\b|\bCONCAVE\s+(?:TO\s+THE\s+)?(?:RIGHT)\b/i, 1],
   [/\b(?:CURVES?|CURVING)\s+(?:TO\s+)?(?:THE\s+)?LEFT\b|\bTO\s+(?:THE\s+)?LEFT\b|\bCONCAVE\s+(?:TO\s+THE\s+)?(?:LEFT)\b/i, -1],
-  [/\bCLOCKWISE/i, 1],
   [/\bCOUNTER\s*-?\s*CLOCKWISE/i, -1],
+  [/\bCLOCKWISE/i, 1],
 ];
 
 /* ------------------------------------------------------------------ helpers */
@@ -1817,7 +1817,7 @@ function parseBearingAt(text, index, opts = {}) {
       const ss = azM[3] === undefined ? 0 : Number(azM[3]);
       const mixed = (azM[1].includes('.') && azM[2] !== undefined) || (azM[2] !== undefined && azM[2].includes('.') && azM[3] !== undefined);
       const end = index + azM[0].length;
-      if (mixed || !(d >= 0 && d <= 360) || !(mm >= 0 && mm < 60) || !(ss >= 0 && ss < 60)) {
+      if (mixed || !(d >= 0 && d <= 360) || !(mm >= 0 && mm < 60) || !(ss >= 0 && ss < 60) || dmsToDeg(d, mm, ss) > 360 + 1e-12) {
         return { invalid: true, end, raw: rest.slice(0, azM[0].length).trim() };
       }
       const az = normalizeAz(dmsToDeg(d, mm, ss));
@@ -1896,6 +1896,7 @@ function parseBearingAt(text, index, opts = {}) {
         }
       }
     }
+    if (m[0].trim().length === 1 && /^\d/.test(rest.slice(m[0].length))) return null;
     return {
       bearing: { a, b: '', d: 0, m: 0, s: 0, axis: true },
       azimuth: axisAzimuth(a), end: end0, raw: m[0], axisCall: true, precision: 0,
@@ -1912,7 +1913,7 @@ function parseBearingAt(text, index, opts = {}) {
     const precision = 1 + (m2[2] !== undefined ? 1 : 0) + (m2[3] !== undefined ? 1 : 0);
     const end = index + m[0].length + m2[0].length;
     const mixed = (m2[1].includes('.') && m2[2] !== undefined) || (m2[2] !== undefined && m2[2].includes('.') && m2[3] !== undefined);
-    if (mixed || !(d >= 0 && d <= 90) || !(mm >= 0 && mm < 60) || !(ss >= 0 && ss < 60)) {
+    if (mixed || !(d >= 0 && d <= 90) || !(mm >= 0 && mm < 60) || !(ss >= 0 && ss < 60) || dmsToDeg(d, mm, ss) > 90 + 1e-12) {
       return { invalid: true, end, raw: rest.slice(0, end - index).trim() };
     }
     return {
@@ -1924,11 +1925,13 @@ function parseBearingAt(text, index, opts = {}) {
   }
 
   // No angle stated: "thence North 600.00 feet" is a due north/south call.
-  // Never fall back to due N/S if followed by a fraction ("N 1/2 E") or malformed angle.
+  // Never fall back to due N/S if followed by a fraction ("N 1/2 E"), malformed angle,
+  // or a label like "S1"/"S2"/"N3" (single letter glued to digits with no E/W).
   const afterDir = rest.slice(m[0].length);
   if (/^\s*\d+\s*\/\s*\d+/.test(afterDir) || /^\s*\d+[\u00b0'"-]/.test(afterDir)) {
     return { invalid: true, end: index + rest.length, raw: rest.trim(), reason: 'could not be read as a valid bearing' };
   }
+  if (m[0].trim().length === 1 && /^\d/.test(afterDir)) return null;
   return {
     bearing: { a, b: '', d: 0, m: 0, s: 0, axis: true },
     azimuth: axisAzimuth(a), end: end0, raw: m[0], axisCall: true, precision: 0,
@@ -1947,7 +1950,7 @@ function parseDistanceAt(text, index, limit = 320) {
   // Stop at the next call or tie clause so we never steal across boundaries.
   const stopIdx = rest.search(/\b(?:THENCE|BEGINNING\s+AT|FROM\s+WHICH|WHENCE)\b/i);
   const win = stopIdx >= 0 ? rest.slice(0, stopIdx) : rest;
-  const wordUnit = String.raw`(\d[\d,]*(?:\.\d+)?)\s*(?:\)\s*,?\s*|\.?)(FEET|FOOT|FT|VARAS?|VRS\.?|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b)`;
+  const wordUnit = String.raw`(\d[\d,]*(?:\.\d+)?)\s*(?:\)\s*,?\s*|\.?)(FEET|FOOT|FT|VARAS?|VRS\.?|VR\.?\b|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b)`;
   const quoteUnit = String.raw`(\d[\d,]*(?:\.\d+)?)\s*([''’"”])`;
 
   // "a distance of 200.00 feet" wins outright — it is unambiguous.
@@ -1991,6 +1994,15 @@ function parseDistanceAt(text, index, limit = 320) {
         end, raw: uw[0].trim(),
       };
     }
+  } else {
+    const toPobM = win.match(/(?:^|[\s,;:])(\d[\d,]*(?:\.\d+)?)\s*(?=TO\s+(?:THE\s+)?(?:TRUE\s+)?(?:POINT\s+OF\s+BEGINNING|P\.?\s*O\.?\s*B\.?|T\.?\s*P\.?\s*O\.?\s*B\.?)\b)/i);
+    if (toPobM) {
+      const value = num(toPobM[1]);
+      if (isFinite(value) && value > 0) {
+        const end = index + toPobM.index + toPobM[0].length;
+        return { value, unit: 'feet', feet: value, unknownUnit: false, bare: true, end, raw: toPobM[1].trim() };
+      }
+    }
   }
 
   // Short window: the classic bare-number call ("thence North 200 feet to a").
@@ -2003,7 +2015,7 @@ function parseDistanceAt(text, index, limit = 320) {
   let bare = false;
   if (!unit) {
     const tail = rest2.slice(m[0].length);
-    if (/^\s*(?:TO\s+A|TO\s+THE|,|;|\.|$)/i.test(tail)) { unit = 'feet'; bare = true; }
+    if (/^\s*(?:TO\s+(?:A|THE|P\.?\s*O\.?\s*B\.?|T\.?\s*P\.?\s*O\.?\s*B\.?|POINT\s+OF\s+BEGINNING)\b|,|;|\.|$)/i.test(tail)) { unit = 'feet'; bare = true; }
     else return null;
   }
   const conv = toFeet(value, unit);
@@ -2036,7 +2048,7 @@ function parseCurveAt(text, index) {
     if (map[ns + ew] !== undefined) concaveAz = map[ns + ew];
   }
 
-  const curveUnit = String.raw`(?:FEET|FOOT|FT|VARAS?|VRS\.?|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b|['’”])`;
+  const curveUnit = String.raw`(?:FEET|FOOT|FT|VARAS?|VRS\.?|VR\.?\b|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b|['’”])`;
   const NUM = String.raw`(\d[\d,]*(?:\.\d+)?)`;
   const emptyM = { value: null, unit: null, unknownUnit: false, at: -1 };
   const meas = (res) => {
@@ -2073,12 +2085,14 @@ function parseCurveAt(text, index) {
   let chordLen = meas([
     String.raw`\bCHORD\s*(?:LENGTH|DISTANCE|DIST\.?)\b[\s:=A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
     String.raw`\bCH(?:D)?\s*=\s*${NUM}\s*(${curveUnit})?`,
+    String.raw`\bC\s*=\s*${NUM}\s*(${curveUnit})?`,
+    String.raw`\bCHORD\s*(?:OF\s+|[:=]\s*)?${NUM}\s*\.?\s*(${curveUnit})?(?!\s*(?:\u00b0|\^|DEG|'|MIN))`,
   ]);
   const deltaRaw = clause.match(/(?:\b(?:DELTA|CENTRAL\s+ANGLE|INCLUDED\s+ANGLE)\b|[\u0394\u2206])[\s:=A-Z]{0,14}?(\d{1,3}(?:\.\d+)?)(?:\s*(?:\u00b0|DEG(?:REES?)?\.?))?\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:'|\u2019|MIN(?:UTES?)?\.?))?\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:"|\u201d|SEC(?:ONDS?)?\.?))?/i);
 
   let chord = null;
   let chordEnd = -1;
-  const cwm = clause.match(/(?:\bCHORD\b[\s\S]{0,40}?\b(?:BEARING|BEARS|BRG\.?)|\bCHORD\s*[:=]|\bCH(?:B|\.?\s*BRG\.?)\b|\bCB\b)/i);
+  const cwm = clause.match(/(?:\bCHORD\b[\s\S]{0,40}?\b(?:BEARING|BEARS|BRG\.?)|\bCHORD\s*[:=]|\bCH(?:B|\.?\s*BRG\.?)\b|\bCB\b|(?:\bCHORD\b|\bCH\.)\s+(?=(?:DUE\s+)?(?:N|S|NORTH|SOUTH|E|W|EAST|WEST|AZIMUTH|AZ\.?)(?![A-Za-z])))/i);
   if (cwm) {
     let at = cwm.index + cwm[0].length;
     at += clause.slice(at).match(/^(?:[\s:=.,;]|\bOF\b|\bIS\b)*/i)[0].length;
@@ -2143,7 +2157,7 @@ function parseCourses(input, opts = {}) {
   const spans = [];
   let windowStart = 0;
   let windowEnd = text.length;
-  const pbAll = [...text.matchAll(/POINT\s+OF\s+BEGINNING/gi)];
+  const pbAll = [...text.matchAll(/(?:POINT\s+OF\s+BEGINNING|\bP\.?\s*O\.?\s*B\.?\b)/gi)];
   let commIdx = text.search(/\bCOMMENCI\S*/i);
   const beginAtAll = [...text.matchAll(/\bBEGINNING\s+AT\b/gi)];
   const beginAt0 = beginAtAll.length ? beginAtAll[0].index : -1;
@@ -2153,7 +2167,7 @@ function parseCourses(input, opts = {}) {
     // the first leg only walks from the corner to the tract.
     const f = pbAll[0];
     const after = text.slice(f.index + f[0].length, f.index + f[0].length + 40);
-    if (f.index > beginAt0 && /\bTHENCE\b/i.test(after)) { commIdx = beginAt0; synthComm = true; }
+    if (f.index > beginAt0 && /\bTHENCE\b/i.test(text.slice(beginAt0, f.index)) && /\bTHENCE\b/i.test(after)) { commIdx = beginAt0; synthComm = true; }
   }
 
   const excMatch = !opts.isException ? text.match(/\b(?:LESS\s+AND\s+EXCEPT|SAVE\s+AND\s+EXCEPT|EXCEPTING\s+THEREFROM)\b/i) : null;
@@ -2161,6 +2175,13 @@ function parseCourses(input, opts = {}) {
     const firstPb = pbAll.length ? pbAll[0].index : 0;
     if (!pbAll.length || excMatch.index > firstPb || (beginAt0 >= 0 && excMatch.index > beginAt0)) {
       windowEnd = Math.min(windowEnd, excMatch.index);
+    }
+  }
+  const subjMatch = !opts.isException ? text.match(/\bSUBJECT\s+TO\b/i) : null;
+  if (subjMatch && subjMatch.index > 20) {
+    const firstPb = pbAll.length ? pbAll[0].index : 0;
+    if (!pbAll.length || subjMatch.index > firstPb || (beginAt0 >= 0 && subjMatch.index > beginAt0)) {
+      windowEnd = Math.min(windowEnd, subjMatch.index);
     }
   }
   if (commIdx >= windowEnd) commIdx = -1;
@@ -2196,20 +2217,39 @@ function parseCourses(input, opts = {}) {
     }
   }
   if (windowStart === 0 && beginAt0 >= 0 && beginAt0 < windowEnd) {
-    windowStart = beginAt0;
+    const nextThence = text.slice(beginAt0, windowEnd).search(/\bTHENCE\b/i);
+    const openClause = nextThence > 0 ? text.slice(beginAt0, beginAt0 + nextThence) : '';
+    if (nextThence > 0 && /\b(?:BASIS\s+OF\s+BEARINGS?|LYING|FROM\s+THE|BEARS?|BEARING)\b/i.test(openClause)) {
+      windowStart = beginAt0 + nextThence;
+      spans.push({ start: beginAt0, end: windowStart, kind: 'preamble', label: 'Opening corner/tie skipped' });
+    } else {
+      windowStart = beginAt0;
+    }
   }
 
-  if (pbAll.length >= 2 && (beginAtAll.length >= 2 || /\b(?:TRACT|PARCEL|LOT|UNIT|BLOCK)\s+(?:NO\.?\s*)?(?:[2-9]|II|III|IV|V|TWO|THREE|FOUR|FIVE)\b/i.test(text))) {
+  if (pbAll.length >= 2 && (beginAtAll.length >= 2 || /(?:^|[\n.;])\s*(?:TRACT|PARCEL|LOT|UNIT|BLOCK)\s+(?:NO\.?\s*)?(?:[2-9]|II|III|IV|V|TWO|THREE|FOUR|FIVE)\b\s*(?:[:\-\u2014\n]|(?:\s+(?:COMMENC|BEGINNING|ALL\s+THAT|A\s+TRACT|A\s+PARCEL)))/im.test(text))) {
     const firstPb = pbAll[0] ? pbAll[0].index : 0;
+    const prevWinEnd = windowEnd;
     for (const b of beginAtAll) {
       if (b.index > firstPb + 30) { windowEnd = Math.min(windowEnd, b.index); break; }
     }
-    const pm = text.slice(firstPb, windowEnd).match(/\b(?:TRACT|PARCEL|LOT|UNIT|BLOCK)\s+(?:NO\.?\s*)?(?:[2-9]|II|III|IV|V|TWO|THREE|FOUR|FIVE)\b/i);
-    if (pm && firstPb + pm.index < windowEnd) {
-      windowEnd = firstPb + pm.index;
-      notes.push(`The description names another parcel ("${pm[0].toUpperCase()}") — only the first parcel is plotted; paste the others separately.`);
+    const pmRx = /(?:^|[\n.;])\s*((?:TRACT|PARCEL|LOT|UNIT|BLOCK)\s+(?:NO\.?\s*)?(?:[2-9]|II|III|IV|V|TWO|THREE|FOUR|FIVE))\b/gim;
+    const slice = text.slice(firstPb, windowEnd);
+    let pm;
+    while ((pm = pmRx.exec(slice)) !== null) {
+      const hitAt = firstPb + pm.index + pm[0].indexOf(pm[1]);
+      const pre = text.slice(Math.max(0, hitAt - 24), hitAt);
+      if (/\b(?:OF|SAID|ALONG|WITH|IN|ON|TO|BY|FROM|ACROSS|THROUGH|INTO|THE)\s+(?:SAID\s+)?$/i.test(pre)) continue;
+      const post = text.slice(hitAt + pm[1].length, hitAt + pm[1].length + 40);
+      if (/^\s*(?:[:\-\u2014\n]|\b(?:COMMENC\w*|BEGINNING|ALL\s+THAT|A\s+TRACT|A\s+PARCEL))/i.test(post)) {
+        if (hitAt < windowEnd) {
+          windowEnd = hitAt;
+          notes.push(`The description names another parcel ("${pm[1].toUpperCase()}") — only the first parcel is plotted; paste the others separately.`);
+          break;
+        }
+      }
     }
-    if (windowEnd < text.length && !excMatch) notes.push('Description trimmed at the start of the second parcel.');
+    if (windowEnd < prevWinEnd && !excMatch && !subjMatch) notes.push('Description trimmed at the start of the second parcel.');
   }
   const inWindow = (i) => i >= windowStart && i < windowEnd;
 
@@ -2225,8 +2265,12 @@ function parseCourses(input, opts = {}) {
         rx.lastIndex = cm.index + 5;
         continue;
       }
-      const lastThence = text.slice(Math.max(0, cm.index - 140), cm.index).toUpperCase().lastIndexOf('THENCE');
-      const cStart = lastThence >= 0 ? Math.max(0, cm.index - 140) + lastThence : cm.index;
+      const backSlice = text.slice(Math.max(0, cm.index - 140), cm.index);
+      const lastSemi = backSlice.lastIndexOf(';');
+      const lastThence = backSlice.toUpperCase().lastIndexOf('THENCE');
+      const cStart = (lastSemi > lastThence)
+        ? Math.max(0, cm.index - 140) + lastSemi + 1
+        : (lastThence >= 0 ? Math.max(0, cm.index - 140) + lastThence : cm.index);
       // "thence East 100 feet to the beginning of a curve …": that distance belongs to the line, not the curve.
       const lineFirst = /^THENCE\b[^;]*?\d\s*(?:FEET|FOOT|FT)\b[^;]*?\bTO\b/i.test(text.slice(cStart, cm.index));
       const from = lineFirst ? cm.index : cStart;
@@ -2296,9 +2340,9 @@ function parseCourses(input, opts = {}) {
       continue;
     }
     if (!b || !isFinite(b.azimuth)) continue;
-    if (b.bearing && b.bearing.axis && !/\bDUE\b/i.test(b.raw)) {
+    if (b.bearing && (b.bearing.axis || b.quadrantOnly) && !/\bDUE\b/i.test(b.raw)) {
       const postAxis = text.slice(b.end, b.end + 28);
-      if (/^\s*(?:LINE|BOUNDARY|SIDE|MARGIN|EDGE|END|CORNER|HALF|QUARTER|SECTION|SEC\.?|R\/W|RIGHT[\s-]OF[\s-]WAY|OF)\b/i.test(postAxis)) continue;
+      if (/^\s*(?:LINE|BOUNDARY|SIDE|MARGIN|EDGE|END|CORNER|HALF|QUARTER|QUADRANT|SECTION|SEC\.?|R\/W|RIGHT[\s-]OF[\s-]WAY|OF)\b/i.test(postAxis)) continue;
     }
 
     const gap = text.slice(prevEnd, at);
@@ -2474,15 +2518,15 @@ function parseCourses(input, opts = {}) {
         const excHead = excSlice.slice(0, Math.min(excSlice.length, 450));
         if (excParsed.tie) {
           const lbl = excParsed.tie.label || '';
-          if (/\b(?:ABOVE[-\s]?DESCRIBED|SAID|MAIN)\s+POINT\s+OF\s+BEGINNING\b|\bPOINT\s+OF\s+BEGINNING\s+OF\s+(?:THE\s+)?(?:ABOVE|SAID|MAIN)\b/i.test(excHead)
-              || /\bPOINT\s+OF\s+BEGINNING\b/i.test(lbl)) {
+          if (/\b(?:ABOVE[-\s]?DESCRIBED|SAID|MAIN)\s+(?:POINT\s+OF\s+BEGINNING|P\.?\s*O\.?\s*B\.?)\b|\b(?:POINT\s+OF\s+BEGINNING|P\.?\s*O\.?\s*B\.?)\s+OF\s+(?:THE\s+)?(?:ABOVE|SAID|MAIN)\b/i.test(excHead)
+              || /\b(?:POINT\s+OF\s+BEGINNING|P\.?\s*O\.?\s*B\.?)\b/i.test(lbl)) {
             start = { x: excParsed.tie.dx, y: excParsed.tie.dy };
             anchored = true;
           } else if (tie && tie.label && lbl.toLowerCase() === tie.label.toLowerCase()) {
             start = { x: excParsed.tie.dx - tie.dx, y: excParsed.tie.dy - tie.dy };
             anchored = true;
           }
-        } else if (/\b(?:BEGINNING\s+AT\s+(?:THE\s+)?(?:ABOVE[-\s]?DESCRIBED|SAID|MAIN)\s+POINT\s+OF\s+BEGINNING)\b/i.test(excHead)) {
+        } else if (/\b(?:BEGINNING\s+AT\s+(?:THE\s+)?(?:ABOVE[-\s]?DESCRIBED|SAID|MAIN)\s+(?:POINT\s+OF\s+BEGINNING|P\.?\s*O\.?\s*B\.?))\b/i.test(excHead)) {
           start = { x: 0, y: 0 };
           anchored = true;
         }
