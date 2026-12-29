@@ -490,6 +490,11 @@ code { font-size: .92em; background: var(--surface-2); padding: 1px 4px; border-
   color: var(--accent);
 }
 .pro-row label { width: auto; }
+.pro-div { padding: 14px 0 10px; border-bottom: 1px solid var(--rule); }
+.pro-div strong { display: block; color: var(--bad); font-size: 14px; }
+.pro-div[data-div="edge"] strong { color: var(--ink); }
+.pro-div p { margin: 4px 0 8px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.pro-div .btn { height: 32px; padding: 5px 8px; margin-right: 6px; }
 .pro-row label input, .pro-row label select { max-width: 100%; }
 .pro-row .btn { height: 32px; padding: 5px 8px; }
 .pro-row input.bad, .pro-row select.bad { border-color: var(--bad); color: var(--bad); background: var(--surface); }
@@ -1052,6 +1057,7 @@ td.hint { color: var(--muted); }
             <div class="row wrap gap">
               <button type="button" class="btn sm" id="proAddLine">+ Line</button>
               <button type="button" class="btn sm" id="proAddCurve">+ Curve</button>
+              <button type="button" class="btn sm" id="proAddExc">+ Exception</button>
               <label class="field-inline">Stated acres (optional)
                 <input type="number" id="proAcres" min="0" step="0.0001">
               </label>
@@ -1160,7 +1166,7 @@ td.hint { color: var(--muted); }
           </ul>
         </li>
         <li><strong>Distance:</strong> a positive number only, such as <code>1320.00</code> or <code>1,320.00</code>. Do not type units here; choose them in <strong>Unit</strong> (<code>ft</code>, <code>varas</code>, <code>chains</code>, <code>rods</code>, <code>links</code>, <code>m</code>).</li>
-        <li><strong>Not accepted</strong> (you get a red message): minutes or seconds of 60 or more, an angle over 90°, <code>NE</code> or <code>NW</code> without an angle, a reversed order such as <code>E 45 N</code>, fractions (<code>N 1/2 E</code>), a bare number like <code>135</code>, and extra words after the bearing.</li>
+        <li><strong>Not accepted</strong> (you get a red message): minutes or seconds of 60 or more, an angle over 90°, <code>NE</code> or <code>NW</code> without an angle, a reversed order such as <code>E 45 N</code>, a fraction with no whole degrees (<code>N 1/2 E</code>), a bare number like <code>135</code>, and extra words after the bearing.</li>
       </ul>
 
       <h3>Curve fields</h3>
@@ -1168,14 +1174,23 @@ td.hint { color: var(--muted); }
         <li><strong>Turns:</strong> <code>Left</code> or <code>Right</code>, as you walk along the call. It is required.</li>
         <li><strong>Radius</strong> plus <em>one</em> of <strong>Arc</strong>, <strong>Delta</strong> or <strong>Chord</strong>. Or leave Radius empty and enter both Arc and Chord.</li>
         <li><strong>Delta</strong> (central angle): decimal degrees <code>26.065</code> or <code>26°03'54"</code> or <code>26 03 54</code>.</li>
-        <li><strong>Ref type</strong> and <strong>Ref bearing</strong> are optional. A tangent curve needs neither. Give them when the deed states a chord bearing, a radial bearing to the centre, or the incoming tangent bearing. Ref bearing is written like a line bearing.</li>
+        <li><strong>Ref type</strong> and <strong>Ref bearing</strong> tell the plotter how the curve starts. If the deed says the curve is tangent, choose <strong>Smooth from last call</strong>. If you leave them blank, the curve is assumed to be smooth and the result is marked for checking. Fill them in when the deed states a chord bearing, a radial bearing to the centre, or the incoming tangent bearing. Ref bearing is written like a line bearing.</li>
         <li><strong>Major (&gt;180°)</strong>: tick for curves longer than a half circle, such as a cul-de-sac bulb.</li>
         <li><strong>Unit</strong> applies to Radius, Arc and Chord on that row.</li>
       </ul>
 
+      <h3>Exceptions in Pro mode</h3>
+      <p>Enter the main tract first, then tap <strong>+ Exception</strong>. It has two parts:</p>
+      <ul>
+        <li><strong>Path to the exception:</strong> the calls that walk from the main tract's Point of Beginning to where the exception starts. Leave it empty only if the exception starts at that same point.</li>
+        <li><strong>Exception boundary:</strong> the calls around the exception, back to its own start.</li>
+        <li>The net area is the main tract minus every exception. An exception that does not close, or falls outside the tract, is not subtracted and the verdict says so.</li>
+        <li><strong>Stated acres</strong> may be the gross or the net figure; the verdict says which one it matched.</li>
+      </ul>
+
       <h3>Common typing mistakes</h3>
       <ul>
-        <li><strong>Decimal comma:</strong> <code>100,00</code> is read as 10,000 because a comma means thousands. Always use a full stop: <code>100.00</code>.</li>
+        <li><strong>Decimal comma:</strong> <code>100,00</code> is rejected. Use a full stop for decimals: <code>100.00</code>. Commas are only for thousands: <code>1,320.00</code>.</li>
         <li><strong>Wrong unit:</strong> chains, rods and varas are not feet. Check the Unit box on every row.</li>
         <li><strong>Left versus Right:</strong> if the shape looks twisted, flip a curve's Turns.</li>
         <li>A mistyped call can still close by accident. Check the Course table against the deed.</li>
@@ -1184,6 +1199,7 @@ td.hint { color: var(--muted); }
       <h3>Reading the result</h3>
       <ul>
         <li>The verdict beneath the drawing says whether the description <strong>closes</strong>. A correct legal rarely closes to exactly 0.000 ft because deed numbers are rounded; a few hundredths of a foot is normal.</li>
+        <li><strong>Green</strong> means the calls close, everything was read, every exception was subtracted and the stated acreage (if given) agrees. Anything less is amber or red, with the reason listed.</li>
         <li>If it does not close, the verdict names the call most likely to be wrong. Compare that call with the deed.</li>
         <li>Notes list skipped clauses, ties, exceptions and curve guesses. Read them before trusting the area.</li>
       </ul>
@@ -1393,6 +1409,9 @@ function traverse(courses, start = { x: 0, y: 0 }, opts = {}) {
   const dense = [{ x: start.x, y: start.y }];
   const segments = [];
   const notes = [];
+  const warnings = []; // problems that must keep the verdict from being green
+  const assumedTangent = [];
+  const warn = (msg) => { notes.push(msg); warnings.push(msg); };
   let cur = { x: start.x, y: start.y };
   let az = null;
 
@@ -1444,7 +1463,7 @@ function traverse(courses, start = { x: 0, y: 0 }, opts = {}) {
     if (radius > 0 && deltaRad === null && c.chordLength > 0) {
       const sinHalf = c.chordLength / (2 * radius);
       if (sinHalf > 1 + 1e-6) {
-        notes.push(`Course ${i + 1}: chord (${c.chordLength.toFixed(2)} ft) exceeds diameter (${(2 * radius).toFixed(2)} ft) — check curve radius or chord length.`);
+        warn(`Course ${i + 1}: chord (${c.chordLength.toFixed(2)} ft) exceeds diameter (${(2 * radius).toFixed(2)} ft) — check curve radius or chord length.`);
       } else {
         const minor = 2 * Math.asin(Math.min(1, sinHalf));
         deltaRad = c.majorArc ? (2 * Math.PI - minor) : minor;
@@ -1458,17 +1477,17 @@ function traverse(courses, start = { x: 0, y: 0 }, opts = {}) {
       const half = azDiff(c.chordAzimuth, baseTan);
       deltaRad = Math.abs(2 * (half * D2R));
       if (d && Math.abs(half) > 0.01 && half * d < 0) {
-        notes.push(`Course ${i + 1}: curve turn direction (${d > 0 ? 'right' : 'left'}) contradicts chord bearing vs. incoming tangent — verify tangency and turn direction.`);
+        warn(`Course ${i + 1}: curve turn direction (${d > 0 ? 'right' : 'left'}) contradicts chord bearing vs. incoming tangent — verify tangency and turn direction.`);
       }
     }
 
     if (radius > 0 && deltaRad > 0 && c.arcLength > 0 && Math.abs(c.arcLength - radius * deltaRad) > Math.max(0.05, 0.002 * c.arcLength)) {
-      notes.push(`Course ${i + 1}: curve data is inconsistent — arc ${c.arcLength.toFixed(2)} ft vs radius×delta ${(radius * deltaRad).toFixed(2)} ft. Plotted from delta; check the call.`);
+      warn(`Course ${i + 1}: curve data is inconsistent — arc ${c.arcLength.toFixed(2)} ft vs radius×delta ${(radius * deltaRad).toFixed(2)} ft. Plotted from delta; check the call.`);
     }
     if (radius > 0 && deltaRad > 0 && c.chordLength > 0) {
       const calcChordCheck = 2 * radius * Math.sin(deltaRad / 2);
       if (Math.abs(c.chordLength - calcChordCheck) > Math.max(0.05, 0.002 * c.chordLength)) {
-        notes.push(`Course ${i + 1}: curve chord is inconsistent — stated ${c.chordLength.toFixed(2)} ft vs computed ${calcChordCheck.toFixed(2)} ft. Check the curve call.`);
+        warn(`Course ${i + 1}: curve chord is inconsistent — stated ${c.chordLength.toFixed(2)} ft vs computed ${calcChordCheck.toFixed(2)} ft. Check the curve call.`);
       }
     }
     if (!(radius > 0) || !(deltaRad > 0) || (az === null && !hasCurveRef) || !d) {
@@ -1477,7 +1496,7 @@ function traverse(courses, start = { x: 0, y: 0 }, opts = {}) {
       const dist = c.chordLength || calcChord || c.arcLength || c.distance || 0;
       const useAz = hasChordAz ? normalizeAz(c.chordAzimuth) : (hasTanInAz ? normalizeAz(c.tangentInAzimuth) : (az === null ? 0 : az));
       const reason = !d ? 'curve direction is missing' : 'incomplete curve data';
-      notes.push(`Course ${i + 1}: ${reason} — plotted as a straight ${dist.toFixed(2)} ft ${bearingText(useAz)} call.`);
+      warn(`Course ${i + 1}: ${reason} — plotted as a straight ${dist.toFixed(2)} ft ${bearingText(useAz)} call.`);
       const to = polar(cur.x, cur.y, useAz, dist);
       segments.push({ index: i, type: 'line', from: { ...cur }, to, azimuth: useAz, azimuthIn: useAz, azimuthOut: useAz, distance: dist, raw: c.raw, degraded: true });
       dense.push(to);
@@ -1487,6 +1506,12 @@ function traverse(courses, start = { x: 0, y: 0 }, opts = {}) {
       return;
     }
 
+    if (!hasCurveRef && !c.tangentStated) {
+      assumedTangent.push(i + 1);
+      const msg = `Course ${i + 1}: this curve has no chord, radial or tangent bearing — it was assumed to flow smoothly from the call before it.`;
+      if (c.nonTangentStated || c.entered) warn(c.nonTangentStated ? `${msg} The deed calls it non-tangent, so the plot is probably wrong here.` : `${msg} Enter the Ref bearing, or set Ref type to "Smooth from last call" to confirm.`);
+      else notes.push(msg);
+    }
     const deltaDeg = deltaRad * R2D;
     // Resolve entry tangent without assuming tangency if radial, tangent-in, or chord bearing is provided.
     let azIn = az;
@@ -1563,6 +1588,8 @@ function traverse(courses, start = { x: 0, y: 0 }, opts = {}) {
     deflectionSumDeg,
     perimeter: segments.reduce((s, g) => s + (g.type === 'curve' ? g.arcLength : g.distance), 0),
     notes,
+    warnings,
+    assumedTangent,
   };
 }
 
@@ -1622,6 +1649,60 @@ function hasSelfIntersection(points) {
     }
   }
   return false;
+}
+
+/** Spread a small misclosure evenly along the perimeter (compass rule) so rounding
+ *  at the closing corner is not mistaken for a boundary that crosses itself. */
+function balanceRing(points) {
+  if (!points || points.length < 3) return points || [];
+  const first = points[0], last = points[points.length - 1];
+  const ex = last.x - first.x, ey = last.y - first.y;
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  const total = cum[cum.length - 1];
+  if (!(total > 0)) return points;
+  return points.map((q, i) => ({ ...q, x: q.x - ex * cum[i] / total, y: q.y - ey * cum[i] / total }));
+}
+
+/** Area covered by at least one ring (overlaps counted once). Horizontal strips are cut at
+ *  every vertex and edge crossing, so the mid-height width of each strip is exact. */
+function unionAreaSqFt(rings) {
+  const edges = [];
+  rings.forEach((ring, k) => ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    if (a.y !== b.y) edges.push({ k, a, b, lo: Math.min(a.y, b.y), hi: Math.max(a.y, b.y) });
+  }));
+  const ys = rings.flat().map((q) => q.y);
+  for (let i = 0; i < edges.length; i++) {
+    for (let j = i + 1; j < edges.length; j++) {
+      const e = edges[i], f = edges[j];
+      if (e.hi <= f.lo || f.hi <= e.lo) continue;
+      const rx = e.b.x - e.a.x, ry = e.b.y - e.a.y, sx = f.b.x - f.a.x, sy = f.b.y - f.a.y;
+      const den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((f.a.x - e.a.x) * sy - (f.a.y - e.a.y) * sx) / den;
+      const u = ((f.a.x - e.a.x) * ry - (f.a.y - e.a.y) * rx) / den;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) ys.push(e.a.y + t * ry);
+    }
+  }
+  ys.sort((a, b) => a - b);
+  let area = 0;
+  for (let i = 0; i < ys.length - 1; i++) {
+    const h = ys[i + 1] - ys[i];
+    if (h < 1e-9) continue;
+    const y = (ys[i] + ys[i + 1]) / 2;
+    const hits = edges.filter((e) => y > e.lo && y < e.hi)
+      .map((e) => ({ k: e.k, x: e.a.x + (y - e.a.y) * (e.b.x - e.a.x) / (e.b.y - e.a.y) }))
+      .sort((a, b) => a.x - b.x);
+    const open = new Set();
+    let from = 0;
+    hits.forEach((hit) => {
+      if (!open.size) from = hit.x;
+      if (open.has(hit.k)) open.delete(hit.k); else open.add(hit.k);
+      if (!open.size) area += (hit.x - from) * h;
+    });
+  }
+  return area;
 }
 
 /** Point-in-polygon check (ray casting, boundary-inclusive within 1e-4 ft). */
@@ -1724,7 +1805,7 @@ function round(v, places = 2) {
   return Math.round(v * f) / f;
 }
 
-  return { D2R, R2D, SQFT_PER_ACRE, CLOSE_TOLERANCE_FT, UNIT_TO_FT, setFootBasis, getFootBasis, normalizeUnit, toFeet, dmsToDeg, normalizeAz, azDiff, bearingToAzimuth, axisAzimuth, azimuthToBearing, degToDms, formatDMS, bearingText, solveDeltaFromArcChord, traverse, areaSqFt, areaAcres, polygonPerimeter, centroid, bounds, interiorAngles, shapeName, round, exactAreaSqFt, hasSelfIntersection, pointInPolygon };
+  return { D2R, R2D, SQFT_PER_ACRE, CLOSE_TOLERANCE_FT, UNIT_TO_FT, setFootBasis, getFootBasis, normalizeUnit, toFeet, dmsToDeg, normalizeAz, azDiff, bearingToAzimuth, axisAzimuth, azimuthToBearing, degToDms, formatDMS, bearingText, solveDeltaFromArcChord, traverse, areaSqFt, areaAcres, polygonPerimeter, centroid, bounds, interiorAngles, shapeName, round, exactAreaSqFt, hasSelfIntersection, pointInPolygon, balanceRing, unionAreaSqFt };
 })();
 
 /* ===== js/deed-parse.js ===== */
@@ -1753,7 +1834,7 @@ const ANGLE_PART = String.raw`(\d{1,3}(?:\.\d+)?)\s*(?:\u00b0|DEG(?:REES?)?\.?)?
   String.raw`(?:\s*(\d{1,2}(?:\.\d+)?)\s*(?:"|''|SEC(?:ONDS?)?\.?)?)?`;
 
 const RE_DIR = new RegExp(String.raw`^\s*(?:(?:DUE|IN\s+AN?|A|AN|BEARING\s+OF)\s+)?\.?\s*(` + DIRWORD + String.raw`)(?![A-Za-z])\.?`, 'i');
-const RE_ANGLE_DIR = new RegExp(String.raw`^\s*` + ANGLE_PART + String.raw`\s*(EAST|WEST|E|W)(?![A-Za-z])\.?`, 'i');
+const RE_ANGLE_DIR = new RegExp(String.raw`^\s*(?!\d{4})(?!\d+\s*')` + ANGLE_PART + String.raw`\s*(EAST|WEST|E|W)(?![A-Za-z])\.?`, 'i');
 const RE_BEARING_SCAN = new RegExp(String.raw`(^|[^A-Za-z])(` + DIRWORD + String.raw`|AZIMUTH|AZ\.?(?=\s*[:=]?\s*\d{1,3}(?:\.\d+)?\s*(?:\u00b0|\^|DEG|'|MIN)))(?![A-Za-z])`, 'gi');
 
 const UNIT_PAT = String.raw`(?:FEET|FOOT|FT|VARAS?|VRS|VR|LINKS?|CHAINS?|RODS?|POLES?|METERS?|METRES?|KILOMETERS?|MILES?|KM|MI|M|')`;
@@ -1777,8 +1858,38 @@ function clean(text) {
     .replace(/[\u2018\u2019\u02bc\u2032\u02b9\u2035]/g, "'")
     .replace(/[\u201c\u201d\u2033\u02ba\u2036]/g, '"')
     .replace(/[\u00ba\u02da]/g, '\u00b0')
+    .replace(/(\d)?\s*([\u00bd\u00bc\u00be\u2153\u2154\u215b\u215c\u215d\u215e])/g, (all, d, g) => `${d ? d + ' ' : ' '}${GLYPH_FRAC[g]}`)
     .replace(/\((\d[\d,]*(?:\.\d+)?)\)(?=\s*(?:FEET|FOOT|FT)\b)/gi, ' $1 ')
     .replace(/[ \t]+/g, ' ');
+}
+const GLYPH_FRAC = { '\u00bd': '1/2', '\u00bc': '1/4', '\u00be': '3/4', '\u2153': '1/3', '\u2154': '2/3', '\u215b': '1/8', '\u215c': '3/8', '\u215d': '5/8', '\u215e': '7/8' };
+
+/** Hawaii-style lists give every direction as an azimuth, usually clockwise from true South:
+ *  "1. 210° 15' 200.00 feet along Lot 5; 2. ...". Rewrite each as a quadrant bearing so the normal
+ *  reader can use it. Only done when the deed says how its azimuths are measured. */
+function azimuthListToBearings(text) {
+  const say = text.match(/\bAZIMUTHS?\b[^.;:]{0,40}?\bCLOCKWISE\s+FROM\s+(?:THE\s+)?(?:TRUE\s+|GRID\s+|MAGNETIC\s+)?(SOUTH|NORTH)\b/i);
+  if (!say) return { text, base: null };
+  const south = /^S/i.test(say[1]);
+  const at = say.index + say[0].length;
+  const rx = /(?:\b\d{1,3}\s*[.)]\s*)?(?:\bTHENCE,?\s+)?(?:\bAZIMUTH\s+)?(\d{1,3})\s*\u00b0\s*(?:(\d{1,2})\s*'\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:"|'')\s*)?)?,?\s*(?=(?:A\s+DISTANCE\s+OF\s+)?\d[\d,]*(?:\.\d+)?\s*(?:FEET|FOOT|FT|')(?![A-Za-z]))/gi;
+  let count = 0;
+  const tail = text.slice(at).replace(rx, (all, d, m, sec, off, whole) => {
+    const deg = Number(d) + Number(m || 0) / 60 + Number(sec || 0) / 3600;
+    if (deg > 360 || Number(m || 0) >= 60 || Number(sec || 0) >= 60) return all;
+    count += 1;
+    const chord = /\bCHORD\b[^;]{0,80}$/i.test(whole.slice(Math.max(0, off - 90), off));
+    const brg = azimuthToBearing(normalizeAz(deg + (south ? 180 : 0)));
+    const z = (v) => String(v).padStart(2, '0');
+    let sTot = Math.round(((brg.d || 0) * 3600 + (brg.m || 0) * 60 + (brg.s || 0)) * 100) / 100;
+    let a = brg.a, b = brg.b;
+    if (!b) { // due N/E/S/W
+      if (a === 'E' || a === 'W') { b = a; a = 'N'; sTot = 90 * 3600; } else { b = 'E'; sTot = 0; }
+    }
+    const D = Math.floor(sTot / 3600), M = Math.floor((sTot - D * 3600) / 60), SS = Math.round((sTot - D * 3600 - M * 60) * 100) / 100;
+    return `${chord ? ' bearing ' : ' thence '}${a} ${D}\u00b0${z(M)}'${z(SS)}" ${b} `;
+  });
+  return { text: count ? text.slice(0, at) + tail : text, base: count ? (south ? 'South' : 'North') : null, count };
 }
 
 function num(s) {
@@ -1788,12 +1899,49 @@ function num(s) {
 
 function numFrac(s) {
   if (s === undefined || s === null) return NaN;
-  const fm = String(s).trim().match(/^([\d,]+(?:\.\d+)?)\s+(\d+)\s*\/\s*(\d+)$/);
+  const fm = String(s).trim().match(/^([\d,]+(?:\.\d+)?)[\s-]+(\d+)\s*\/\s*(\d+)$/);
   if (fm) {
     const den = Number(fm[3]);
     return den ? num(fm[1]) + Number(fm[2]) / den : NaN;
   }
   return num(s);
+}
+
+/** Read the smaller unit that may follow a distance: "200 feet 6 inches", 200' 6",
+ *  "3 chains 50 links", "10 rods 12 links". `unit` is the unit just read and `at` the index
+ *  right after it. A size that belongs to a monument ("200 feet, 5/8 inch iron rod") is left alone. */
+const SUB_UNITS = {
+  foot: [['IN', 1 / 12, 12]],
+  chain: [['ROD', 16.5, 4], ['LINK', 0.66, 100], ['FT', 1, 66]],
+  rod: [['LINK', 0.66, 25], ['FT', 1, 16.5]],
+};
+const SMALL_WORDS = 'ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN';
+function compoundTail(str, at, unit) {
+  const u = String(unit || '').toUpperCase().replace(/\./g, '');
+  let family = /^(?:FEET|FOOT|FT|'|\u2019)$/.test(u) ? 'foot' : /^CHAIN/.test(u) ? 'chain' : /^(?:ROD|POLE|PERCH)/.test(u) ? 'rod' : null;
+  const out = { feet: 0, end: at, unread: null };
+  while (family) {
+    const m = String(str).slice(out.end, out.end + 60).match(new RegExp(
+      String.raw`^\.?\s*[,-]?\s*(?:AND\s+)?(?:(\d+(?:\.\d+)?)(?:[\s-]+(\d+)\s*\/\s*(\d+))?|(\d+)\s*\/\s*(\d+)|(` + SMALL_WORDS + String.raw`))\s*(INCH(?:ES)?\b|IN\b|"|''|LINKS?\b|LKS?\b|RODS?\b|POLES?\b|PERCHES\b|PERCH\b|FEET\b|FOOT\b|FT\b|')\.?`, 'i'));
+    if (!m) break;
+    const w = m[7].toUpperCase();
+    const kind = /^(?:IN|"|'')/.test(w) ? 'IN' : /^L/.test(w) ? 'LINK' : /^(?:R|P)/.test(w) ? 'ROD' : 'FT';
+    const rule = SUB_UNITS[family].find((q) => q[0] === kind);
+    if (!rule) break;
+    const val = m[1] !== undefined ? Number(m[1]) + (Number(m[3]) ? Number(m[2]) / Number(m[3]) : 0)
+      : m[4] !== undefined ? (Number(m[5]) ? Number(m[4]) / Number(m[5]) : NaN)
+        : SMALL_WORDS.split('|').indexOf(m[6].toUpperCase()) + 1;
+    const post = String(str).slice(out.end + m[0].length, out.end + m[0].length + 40);
+    if (kind === 'IN') {
+      if (/^[\s-]*(?:(?!(?:TO|ALONG|WITH|FROM|AT|BY|IN|ON|AND|THENCE|MORE)\b)\w+\s+){0,2}?(?:IRON|STEEL|BRASS|ALUMINUM|COPPER|CONCRETE|GALV\w*|PVC|PLASTIC|METAL|RODS?|PIPES?|PINS?|REBARS?|BARS?|STAKES?|CAPS?|CAPPED|BOLTS?|NAILS?|SPIKES?|AXLES?|MONUMENTS?|POSTS?|STONES?|DIA\w*|SQUARE|ROUND|SMOOTH|OAK|PINE|ELM|TREE)\b/i.test(post)
+          || (kind === 'IN' && /^\s*X\s*\d/i.test(post))) break;
+    }
+    if (!(val < rule[2])) { out.unread = m[0].trim(); break; }
+    out.feet += val * rule[1];
+    out.end += m[0].length;
+    family = kind === 'ROD' ? 'rod' : kind === 'FT' ? 'foot' : null;
+  }
+  return out;
 }
 
 const WORD_NUMS = {
@@ -1822,9 +1970,9 @@ function backStartIsClean(back, m) {
 function parseBearingAt(text, index, opts = {}) {
   const allowReversed = opts.allowReversed !== false;
   const allowQuadrantOnly = opts.allowQuadrantOnly !== false;
-  const rest = String(text).slice(index, index + 140)
+  const rest = String(text).slice(index, index + 260)
     .replace(/(\d{1,3})-([0-5]?\d)-([0-5]?\d)(?=(?:\.\d+)?\s*["']?\s*[EW])/gi, '$1 $2 $3')
-    .replace(/(\d{1,3})-([0-5]?\d)(?=\s*[']?\s*(?:EAST|WEST|E|W)(?![A-Za-z]))/gi, '$1 $2')
+    .replace(/(\d{1,3})-([0-5]?\d(?:\.\d+)?)(?=\s*[']?\s*(?:EAST|WEST|E|W)(?![A-Za-z]))/gi, '$1 $2')
     .replace(/[\u2018\u2019\u02bc\u2032\u02b9\u2035]/g, "'").replace(/[\u201c\u201d\u2033\u02ba\u2036]/g, '"').replace(/[\u00ba\u02da\^]/g, '\u00b0')
     .replace(/([\u00b0'])-(?=\d)/g, '$1 ')
     .replace(WORD_NUM_RE, (all, tens, ones, single) => {
@@ -1832,10 +1980,13 @@ function parseBearingAt(text, index, opts = {}) {
       const s = String(v);
       return s + ' '.repeat(Math.max(0, all.length - s.length));
     })
-    .replace(/((?:\u00b0|DEG(?:REES?)?\.?)\s*)\([^)]{1,80}\)(\s*(?:\d|EAST|WEST|E|W))/gi, (all, a1, a2) => a1 + ' '.repeat(Math.max(0, all.length - a1.length - a2.length)) + a2);
+    .replace(/((?:\u00b0|DEG(?:REES?)?\.?|'|MIN(?:UTES?)?\.?)\s*)\([^)]{1,200}\)(\s*(?:\d|EAST|WEST|E|W))/gi, (all, a1, a2) => a1 + ' '.repeat(Math.max(0, all.length - a1.length - a2.length)) + a2);
   const m = rest.match(RE_DIR);
   if (!m) {
-    const azM = rest.match(new RegExp(String.raw`^\s*(?:AZIMUTH|AZ\.?)\s*[:=]?\s*` + ANGLE_PART + String.raw`\.?`, 'i'));
+    // Marked parts first, so "azimuth 45\u00b030' 200 feet" does not borrow seconds from the distance.
+    const azHead = String.raw`^\s*(?:AZIMUTH|AZ\.?)\s*(?:OF\s+|[:=]\s*)?`;
+    const azM = rest.match(new RegExp(azHead + String.raw`(\d{1,3}(?:\.\d+)?)\s*(?:\u00b0|DEG(?:REES?)?\.?)(?:\s*(\d{1,2}(?:\.\d+)?)\s*(?:'(?!')|MIN(?:UTES?)?\.?)(?:\s*(\d{1,2}(?:\.\d+)?)\s*(?:"|''|SEC(?:ONDS?)?\.?))?)?(?!\s*\d{1,2}(?:\.\d+)?\s*(?:'|"|$))`, 'i'))
+      || rest.match(new RegExp(azHead + ANGLE_PART + String.raw`\.?(?=\s*(?:,|;|$))`, 'i'));
     if (azM) {
       const d = Number(azM[1]);
       const mm = azM[2] === undefined ? 0 : Number(azM[2]);
@@ -1928,6 +2079,22 @@ function parseBearingAt(text, index, opts = {}) {
     };
   }
 
+  // "N 30 1/4 E", "N 30 1/2 degrees E", "N 30\u00b0 15 1/2' E": old deeds give parts of a degree or minute as fractions.
+  const fr = rest.slice(m[0].length).match(/^\s*(\d{1,2})(?:\s*(\u00b0|DEG(?:REES?)?\.?)\s*(\d{1,2}))?[\s-]+(?:AND\s+)?(\d{1,2})\s*\/\s*(\d{1,2})\s*(\u00b0|DEG(?:REES?)?\.?|'|MIN(?:UTES?)?\.?)?\s*(EAST|WEST|E|W)(?![A-Za-z])\.?/i);
+  if (fr) {
+    const end = index + m[0].length + fr[0].length;
+    const raw = rest.slice(0, end - index).trim();
+    const frac = Number(fr[5]) ? Number(fr[4]) / Number(fr[5]) : NaN;
+    const minutes = fr[3] !== undefined;
+    const unitOk = minutes ? !/^(?:\u00b0|D)/i.test(fr[6] || '') : !/^(?:'|M)/i.test(fr[6] || '');
+    const ang = minutes ? Number(fr[1]) + (Number(fr[3]) + frac) / 60 : Number(fr[1]) + frac;
+    if (!(frac < 1) || !unitOk || !(ang <= 90) || (minutes && Number(fr[3]) >= 60)) return { invalid: true, end, raw, reason: 'could not be read as a valid bearing' };
+    const b = fr[7].toUpperCase()[0];
+    const secs = Math.round(ang * 3600 * 1e4) / 1e4;
+    const D = Math.floor(secs / 3600), M = Math.floor((secs - D * 3600) / 60);
+    return { bearing: { a, b, d: D, m: M, s: secs - D * 3600 - M * 60 }, azimuth: bearingToAzimuth(a, b, ang, 0, 0), end, raw, precision: 2 };
+  }
+
   // N or S: an angle plus the closing E/W direction makes a real bearing.
   const m2 = rest.slice(m[0].length).match(RE_ANGLE_DIR);
   if (m2) {
@@ -1953,14 +2120,39 @@ function parseBearingAt(text, index, opts = {}) {
   // Never fall back to due N/S if followed by a fraction ("N 1/2 E"), malformed angle,
   // or a label like "S1"/"S2"/"N3" (single letter glued to digits with no E/W).
   const afterDir = rest.slice(m[0].length);
-  if (/^\s*\d+\s*\/\s*\d+/.test(afterDir) || /^\s*\d+[\u00b0'"-]/.test(afterDir)) {
-    return { invalid: true, end: index + rest.length, raw: rest.trim(), reason: 'could not be read as a valid bearing' };
+  const footMark = /^\s*,?\s*\d+'(?!')\s*(?:-?\s*(?:\d|1[01])(?:\.\d+)?(?:[\s-]+\d+\s*\/\s*\d+)?\s*(?:"|'')\s*)?(?:[,;.()]|$|(?!(?:EAST|WEST|E|W)\b)[A-Z])/i.test(afterDir);
+  const mixedFrac = /^\s*\d+-\d+\s*\/\s*\d+/.test(afterDir);
+  const lostMarks = /^\s*\d{4,6}(?:\.\d+)?\s*['"]*\s*(?:EAST|WEST|E|W)(?![A-Za-z])/i.test(afterDir);
+  if (/^\s*\d+\s*\/\s*\d+/.test(afterDir) || lostMarks || (!footMark && !mixedFrac && /^\s*\d+[\u00b0'"-]/.test(afterDir))) {
+    // Skip this call only: the calls after the next ";" or THENCE are still readable.
+    const stopAt = rest.slice(m[0].length).search(/;|\bTHENCE\b/i);
+    const badLen = stopAt >= 0 ? m[0].length + stopAt : rest.length;
+    return { invalid: true, end: index + badLen, raw: rest.slice(0, badLen).trim(), reason: 'could not be read as a valid bearing' };
+  }
+  // Never fall back to due North/South when an unread angle is followed by East or West.
+  const mid = afterDir.match(/^\s*\d[^,;]{0,24}?\s(EAST|WEST|E|W)(?![A-Za-z])(?!\s+(?:OF|LINE|SIDE|BOUNDARY|CORNER|EDGE|MARGIN)\b)/i);
+  if (mid && !/(?:FEET|FOOT|FT|VARAS?|VRS|LINKS?|CHAINS?|RODS?|POLES?|PERCHES|METERS?|METRES?|MILES?)\b|\d\s*'/i.test(mid[0])) {
+    return { invalid: true, end: index + m[0].length + mid[0].length, raw: rest.slice(0, m[0].length + mid[0].length).trim(), reason: 'could not be read as a valid bearing' };
   }
   if (m[0].trim().length === 1 && /^\d/.test(afterDir)) return null;
   return {
     bearing: { a, b: '', d: 0, m: 0, s: 0, axis: true },
     azimuth: axisAzimuth(a), end: end0, raw: m[0], axisCall: true, precision: 0,
   };
+}
+
+/** Blank out distances that only say where the line passes something: "passing an iron pin at 25.00 feet",
+ *  "at 25 feet pass a rod", "crossing the branch at 40 ft". Lengths are kept so offsets still match. */
+const PASS_DIST = String.raw`\d[\d,]*(?:\.\d+)?\s*(?:FEET|FOOT|FT|VARAS?|VRS|LINKS?|CHAINS?|RODS?|POLES?|PERCHES|METERS?|METRES?|')(?![A-Za-z])\.?`;
+const PASS_RX = [
+  new RegExp(String.raw`\b(?:PASS(?:ING|ES|ED)?|CROSS(?:ING|ES|ED)?)\b[^;()]{0,110}?\bAT\s+(?:A\s+DISTANCE\s+OF\s+)?(?:ABOUT\s+)?` + PASS_DIST + String.raw`(?:\s*(?:,|AND)\s*(?:AT\s+)?` + PASS_DIST + String.raw`(?=[^;]*\d))*`, 'gi'),
+  new RegExp(String.raw`\bAT\s+(?:A\s+DISTANCE\s+OF\s+)?` + PASS_DIST + String.raw`\s*,?\s*(?:TO\s+)?(?:PASS(?:ING|ES|ED)?|CROSS(?:ING|ES|ED)?)\b`, 'gi'),
+  new RegExp(String.raw`\bAT\s+` + PASS_DIST + String.raw`(?=[^;]{0,160}\b(?:IN\s+ALL|(?:A\s+)?TOTAL\s+(?:DISTANCE\s+)?OF)\b)`, 'gi'),
+];
+function maskPassing(str) {
+  let out = str;
+  PASS_RX.forEach((rx) => { out = out.replace(rx, (all) => all.replace(/\d/g, ' ')); });
+  return out;
 }
 
 /** Parse a distance starting at `index`.  The classic 70-char look-ahead
@@ -1974,8 +2166,11 @@ function parseDistanceAt(text, index, limit = 320) {
   // Widening pass: first number in the window with an EXPLICIT unit word.
   // Stop at the next call or tie clause so we never steal across boundaries.
   const stopIdx = rest.search(/\b(?:THENCE|BEGINNING\s+AT|FROM\s+WHICH|WHENCE)\b/i);
-  const win = stopIdx >= 0 ? rest.slice(0, stopIdx) : rest;
-  const wordUnit = String.raw`(\d[\d,]*(?:\.\d+)?(?:\s+\d+\s*\/\s*\d+)?)\s*(?:\)\s*,?\s*|\.?)(FEET|FOOT|FT|VARAS?|VRS\.?|VR\.?\b|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b)`;
+  const winRaw = stopIdx >= 0 ? rest.slice(0, stopIdx) : rest;
+  const masked = maskPassing(winRaw);
+  const onlyPassing = masked !== winRaw && !/\d[\d,]*(?:\.\d+)?\s*(?:FEET|FOOT|FT|VARAS?|VRS|LINKS?|CHAINS?|RODS?|POLES?|PERCHES|METERS?|METRES?|')(?![A-Za-z])/i.test(masked);
+  const win = onlyPassing ? winRaw : masked;
+  const wordUnit = String.raw`(\d[\d,]*(?:\.\d+)?(?:[\s-]+\d+\s*\/\s*\d+)?)\s*(?:\)\s*,?\s*|\.?)(FEET|FOOT|FT|VARAS?|VRS\.?|VR\.?\b|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b)`;
   const quoteUnit = String.raw`(\d[\d,]*(?:\.\d+)?)\s*([''’"”])`;
 
   // "a distance of 200.00 feet" wins outright — unless it is a running total ("giving a total distance of 287.89 ft.").
@@ -1984,7 +2179,9 @@ function parseDistanceAt(text, index, limit = 320) {
   // otherwise prefer explicit linear unit words over quote marks (so "1/2\" iron rod" never beats "200.00 feet")
   // and skip spatial offsets like "110.00 feet North of said South line".
   let adjacentWord = null;
-  if (!distOf) {
+  // "100.00' to a stake 5 feet from the road": the foot-mark number is the call, "5 feet" is an offset.
+  const markFirst = distOf ? null : win.match(/(^|[\s,;:(])(\d[\d,]*(?:\.\d+)?)\s*(')(?!')(?=\s*(?:-?\s*\d+(?:\.\d+)?(?:[\s-]+\d+\s*\/\s*\d+)?\s*(?:"|''|IN(?:CH(?:ES)?)?\b)\s*)?(?:[,;.()]|$|TO\b|ALONG\b|MORE\s+OR\b))/i);
+  if (!distOf && !markFirst) {
     const wRx = new RegExp(String.raw`(^|[\s,;:(])` + wordUnit, 'gi');
     let wm;
     while ((wm = wRx.exec(win)) !== null) {
@@ -1995,7 +2192,7 @@ function parseDistanceAt(text, index, limit = 320) {
     }
   }
   let adjacentQuote = null;
-  if (!distOf && !adjacentWord) {
+  if (!distOf && !markFirst && !adjacentWord) {
     const qRx = new RegExp(String.raw`(^|[\s,;:(])` + quoteUnit, 'gi');
     let qm;
     while ((qm = qRx.exec(win)) !== null) {
@@ -2006,17 +2203,28 @@ function parseDistanceAt(text, index, limit = 320) {
       break;
     }
   }
-  const uw = distOf || adjacentWord || adjacentQuote;
+  const firstWord = markFirst ? win.slice(0, markFirst.index + 1).match(new RegExp(String.raw`(^|[\s,;:(])` + wordUnit, 'i')) : null;
+  const uw = distOf || firstWord || markFirst || adjacentWord || adjacentQuote;
   if (uw) {
     const value = numFrac(distOf ? uw[1] : uw[2]);
     let unit = distOf ? uw[2] : uw[3];
     const conv = toFeet(value, unit);
     if (isFinite(conv.feet) && conv.feet > 0) {
-      const end = index + uw.index + uw[0].length;
+      const uwEnd = uw.index + uw[0].length;
+      const sub = compoundTail(win, uwEnd, unit);
+      // "25 feet to a pin and continuing 75 feet more to a stake" is one straight call of 100 feet.
+      const moreRx = /^[^;]{0,120}?\bCONTINUING\s+(?:ON\s+|FOR\s+)*(AN\s+ADDITIONAL\s+|ANOTHER\s+|A\s+FURTHER\s+)?(\d[\d,]*(?:\.\d+)?)\s*(FEET|FOOT|FT|POLES?|RODS?|CHAINS?|VARAS?)\.?(\s+(?:MORE|FURTHER|FARTHER|ADDITIONAL)\b(?!\s+OR\b))?/i;
+      const more = win.slice(sub.end).match(moreRx);
+      if (more && (more[1] || more[4]) && !/\b(?:NORTH|SOUTH|EAST|WEST|[NSEW])\s*\d/i.test(more[0])) {
+        sub.feet += toFeet(num(more[2]), more[3]).feet;
+        sub.end += more[0].length;
+      }
+      if (onlyPassing) sub.unread = 'only a "passing" distance was found; the full length';
       return {
-        value, unit, feet: conv.feet,
-        unknownUnit: conv.unknownUnit, bare: unit === "'" || unit === '"' || unit === '”',
-        end, raw: uw[0].trim(),
+        value, unit, feet: conv.feet + sub.feet,
+        unknownUnit: conv.unknownUnit, bare: unit === '"' || unit === '”',
+        unreadPart: sub.unread,
+        end: index + sub.end, raw: winRaw.slice(uw.index, sub.end).replace(/^[\s,;:(]+/, '').trim(),
       };
     }
   } else {
@@ -2031,7 +2239,7 @@ function parseDistanceAt(text, index, limit = 320) {
   }
 
   // Short window: the classic bare-number call ("thence North 200 feet to a").
-  const rest2 = String(text).slice(index, index + Math.min(limit, 70));
+  const rest2 = (onlyPassing ? String(text).slice(index, index + limit) : masked + rest.slice(winRaw.length)).slice(0, Math.min(limit, 70));
   const m = rest2.match(RE_DISTANCE);
   if (!m) return null;
   const value = num(m[1]);
@@ -2074,26 +2282,27 @@ function parseCurveAt(text, index) {
   }
 
   const curveUnit = String.raw`(?:FEET|FOOT|FT|VARAS?|VRS\.?|VR\.?\b|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|M\b|['’”])`;
-  const NUM = String.raw`(\d[\d,]*(?:\.\d+)?)`;
+  const NUM = String.raw`(\d[\d,]*(?:\.\d+)?(?:[ -]+\d+\s*\/\s*\d+)?)`;
+  const withTail = (conv, m) => (m[2] ? conv.feet + compoundTail(clause, m.index + m[0].length, m[2]).feet : conv.feet);
   const emptyM = { value: null, unit: null, unknownUnit: false, at: -1 };
   const meas = (res) => {
     for (const re of res) {
       const m = clause.match(new RegExp(re, 'i'));
       if (!m) continue;
-      const conv = toFeet(num(m[1]), m[2] || 'feet');
-      return { value: conv.feet, unit: conv.unit, unknownUnit: conv.unknownUnit, at: m.index };
+      const conv = toFeet(numFrac(m[1]), m[2] || 'feet');
+      return { value: withTail(conv, m), unit: conv.unit, unknownUnit: conv.unknownUnit, at: m.index };
     }
     return { ...emptyM };
   };
   const radius = meas([
     String.raw`${NUM}\s*\.?\s*(${curveUnit})?\s*(?:RADIUS|RAD\b)`,
-    String.raw`\bRADIUS\b[\s:=\-A-Z]{0,12}?${NUM}\s*\.?\s*(${curveUnit})?`,
+    String.raw`\bRADIUS\b[\s:=\-\u2013\u2014A-Z]{0,12}?${NUM}\s*\.?\s*(${curveUnit})?`,
     String.raw`\bR\s*=\s*${NUM}\s*(${curveUnit})?`,
   ]);
   let arc = meas([
-    String.raw`\bARC\s+(?:LENGTH|DISTANCE)\b[\s:=\-A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
-    String.raw`\bLENGTH\s+OF\s+(?:THE\s+)?ARC\b[\s:=\-A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
-    String.raw`\bARC\s*[=:]\s*${NUM}\s*(${curveUnit})?`,
+    String.raw`\bARC\s+(?:LENGTH|DISTANCE)\b[\s:=\-\u2013\u2014A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
+    String.raw`\bLENGTH\s+OF\s+(?:THE\s+)?ARC\b[\s:=\-\u2013\u2014A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
+    String.raw`\bARC\s*[=:\-\u2013\u2014]\s*${NUM}\s*(${curveUnit})?`,
     String.raw`\bL\s*=\s*${NUM}\s*(${curveUnit})?`,
     String.raw`\bARC\s+OF\s+${NUM}\s*\.?\s*(${curveUnit})?(?!\s*\.?\s*(?:RADIUS|RAD\b))`,
     String.raw`${NUM}\s*\.?\s*(${curveUnit})?\s*ALONG\s+(?:THE|SAID|AN?)\s+ARC`,
@@ -2102,13 +2311,13 @@ function parseCurveAt(text, index) {
     // "…, a distance of 157.08 feet" (but not "chord distance of …")
     for (const m of clause.matchAll(new RegExp(String.raw`\bDISTANCE\s+OF\s+${NUM}\s*\.?\s*(${curveUnit})?`, 'gi'))) {
       if (/CHORD\s*(?:LENGTH|DIST\w*)?\s*$/i.test(clause.slice(Math.max(0, m.index - 16), m.index))) continue;
-      const conv = toFeet(num(m[1]), m[2] || 'feet');
-      arc = { value: conv.feet, unit: conv.unit, unknownUnit: conv.unknownUnit, at: m.index };
+      const conv = toFeet(numFrac(m[1]), m[2] || 'feet');
+      arc = { value: withTail(conv, m), unit: conv.unit, unknownUnit: conv.unknownUnit, at: m.index };
       break;
     }
   }
   let chordLen = meas([
-    String.raw`\bCHORD\s*(?:LENGTH|DISTANCE|DIST\.?)\b[\s:=A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
+    String.raw`\bCHORD\s*(?:LENGTH|DISTANCE|DIST\.?)\b[\s:=\-\u2013\u2014A-Z]{0,14}?${NUM}\s*\.?\s*(${curveUnit})?`,
     String.raw`\bCH(?:D)?\s*=\s*${NUM}\s*(${curveUnit})?`,
     String.raw`\bC\s*=\s*${NUM}\s*(${curveUnit})?`,
     String.raw`\bCHORD\s*(?:OF\s+|[:=]\s*)?${NUM}\s*\.?\s*(${curveUnit})?(?!\s*(?:\u00b0|\^|DEG|'|MIN))`,
@@ -2133,7 +2342,7 @@ function parseCurveAt(text, index) {
     for (const m of clause.matchAll(new RegExp(String.raw`${NUM}\s*\.?\s*(FEET|FOOT|FT)\b`, 'gi'))) {
       if (m.index === radius.at || (chordEnd > 0 && m.index >= chordEnd - 2)) continue;
       if (/CHORD[\s\S]{0,16}$/i.test(clause.slice(Math.max(0, m.index - 22), m.index))) continue;
-      const candFeet = toFeet(num(m[1]), m[2]).feet;
+      const candFeet = withTail(toFeet(numFrac(m[1]), m[2]), m);
       if (Math.abs(candFeet - radius.value) < 1e-6) continue;
       arc = { value: candFeet, unit: 'feet', unknownUnit: false, at: m.index };
       break;
@@ -2170,8 +2379,11 @@ function parseCurveAt(text, index) {
  * Returns { courses, notes, statedAcres, begin, refs, text }
  */
 function parseCourses(input, opts = {}) {
-  const text = clean(input);
+  const azList = azimuthListToBearings(clean(input));
+  const text = azList.text;
   const notes = [];
+  if (azList.base) notes.push(`${azList.count} azimuths measured from ${azList.base} were converted to bearings (the Source audit shows the converted text).`);
+  const issues = []; // reasons the result needs a human check even when it closes
   const courses = [];
   const upper = text.toUpperCase();
 
@@ -2182,9 +2394,14 @@ function parseCourses(input, opts = {}) {
   const spans = [];
   let windowStart = 0;
   let windowEnd = text.length;
-  const pbAll = [...text.matchAll(/(?:POINT\s+OF\s+BEGINNING|\bP\.?\s*O\.?\s*B\.?\b)/gi)];
-  let commIdx = text.search(/\bCOMMENCI\S*/i);
-  const beginAtAll = [...text.matchAll(/\bBEGINNING\s+AT\b/gi)];
+  const pbAll = [...text.matchAll(/(?:(?:POINT|PLACE)\s+OF\s+BEGINNING|\bP\.?\s*O\.?\s*B\.?\b)/gi)];
+  let commIdx = text.search(/\b(?:COMMENC(?!EMENT)\w*|REFERRING\s+TO|STARTING\s+AT)/i);
+  if (commIdx < 0 && pbAll.length >= 2) {
+    // "From the Northeast corner of Section 12, thence South 330 feet to the point of beginning; thence ..."
+    const fromM = text.slice(0, pbAll[0].index).match(/(?:^|[.:;\n]\s*)(?=FROM\s+THE\s+[^;]{0,160}?\bCORNER\b[^;]{0,160}?\bTHENCE\b)/i);
+    if (fromM) commIdx = fromM.index + fromM[0].length;
+  }
+  const beginAtAll = [...text.matchAll(/\b(?:BEGINNING\s+(?:FOR\s+THE\s+SAME\s+)?AT|BEGIN\s+AT)\b/gi)];
   const beginAt0 = beginAtAll.length ? beginAtAll[0].index : -1;
   let synthComm = false;
   if (commIdx < 0 && pbAll.length >= 2 && beginAtAll.length === 1 && beginAt0 >= 0) {
@@ -2225,10 +2442,13 @@ function parseCourses(input, opts = {}) {
       const idx = m.index + m[0].length;
       if (idx >= limit || m.index <= commIdx) continue;
       const before = text.slice(commIdx, m.index);
-      if (/^COMMENCI\S*\s+(?:AT\s+)?(?:THE\s+)?(?:ABOVE[-\s]?DESCRIBED\s+|SAID\s+|MAIN\s+)?$/i.test(before)) continue;
+      if (/^(?:COMMENC(?!EMENT)\w*|REFERRING\s+TO|STARTING\s+AT)\s+(?:AT\s+)?(?:THE\s+)?(?:ABOVE[-\s]?DESCRIBED\s+|SAID\s+|MAIN\s+)?$/i.test(before)) continue;
       if (synthComm && !/\bTHENCE\b/i.test(before)) continue;
       const tail = text.slice(idx, idx + 45);
-      if (/\b(?:THENCE|BEGINNING\b)/i.test(tail)) { pbEnd = idx; break; }
+      // "point of beginning of the tract herein described, said point being ...; thence": the walk to the tract can end with a long remark.
+      const remark = text.slice(idx, idx + 260).split(/\bTHENCE\b/i);
+      const longTail = remark.length > 1 && !/\b(?:CONTAIN\w*|ACRES?|EXCEPT\w*|COMMENC\w*|BEGINNING|TRACT\s+(?:2|TWO|II)|PARCEL\s+(?:2|TWO|II))\b/i.test(remark[0]);
+      if (/\b(?:THENCE|BEGINNING\b)/i.test(tail) || longTail) { pbEnd = idx; break; }
     }
     if (pbEnd > commIdx) {
       windowStart = pbEnd;
@@ -2252,7 +2472,7 @@ function parseCourses(input, opts = {}) {
   if (windowStart === 0 && beginAt0 >= 0 && beginAt0 < windowEnd) {
     const nextThence = text.slice(beginAt0, windowEnd).search(/\bTHENCE\b/i);
     const openClause = nextThence > 0 ? text.slice(beginAt0, beginAt0 + nextThence) : '';
-    if (nextThence > 0 && /\b(?:BASIS\s+OF\s+BEARINGS?|LYING|FROM\s+THE|BEARS?|BEARING)\b/i.test(openClause)) {
+    if (nextThence > 0 && /\b(?:BASIS\s+OF\s+BEARINGS?|LYING|FROM\s+THE|BEARS?|BEARING|COORDINATES?|TRIANGULATION)\b/i.test(openClause)) {
       windowStart = beginAt0 + nextThence;
       spans.push({ start: beginAt0, end: windowStart, kind: 'preamble', label: 'Opening corner/tie skipped' });
     } else {
@@ -2278,6 +2498,7 @@ function parseCourses(input, opts = {}) {
         if (hitAt < windowEnd) {
           windowEnd = hitAt;
           notes.push(`The description names another parcel ("${pm[1].toUpperCase()}") — only the first parcel is plotted; paste the others separately.`);
+          issues.push(`Only the first parcel is plotted; "${pm[1].toUpperCase()}" is also described. Paste it separately.`);
           break;
         }
       }
@@ -2306,7 +2527,9 @@ function parseCourses(input, opts = {}) {
         : (lastThence >= 0 ? Math.max(0, cm.index - 140) + lastThence : cm.index);
       // "thence East 100 feet to the beginning of a curve …": that distance belongs to the line, not the curve.
       const lineFirst = /^THENCE\b[^;]*?\d\s*(?:FEET|FOOT|FT)\b[^;]*?\bTO\b/i.test(text.slice(cStart, cm.index));
-      const from = lineFirst ? cm.index : cStart;
+      // "to a point of tangency with a 20.00 foot radius curve to the right; thence ...": keep the number in front of RADIUS.
+      const lead = /^RADIUS/i.test(cm[0].trim()) ? text.slice(Math.max(0, cm.index - 40), cm.index).match(/\d[\d,]*(?:\.\d+)?[\s-]*(?:FEET|FOOT|FT\.?|')?[\s-]*$/i) : null;
+      const from = lineFirst ? cm.index - (lead ? lead[0].length : 0) : cStart;
       if (curveSpans.length && from < curveSpans[curveSpans.length - 1].end) { rx.lastIndex = cm.index + 5; continue; }
       const c = parseCurveAt(text, from);
       // "… to the point of curvature of a tangent curve to the right; thence …": the turn is stated in the call before.
@@ -2315,6 +2538,9 @@ function parseCourses(input, opts = {}) {
         if (turn) c.direction = turn[1].toUpperCase() === 'RIGHT' ? 1 : -1;
       }
       if (c && c.end > cm.index) {
+        const said = text.slice(Math.max(0, from - 120), from).split(/\bTHENCE\b/i).pop() + ' ' + c.clause;
+        c.nonTangentStated = /\bNON[-\s]?TANGENT(?!IAL?[-\s]?APPEAR|[-\s]APPEAR)/i.test(said);
+        c.tangentStated = !c.nonTangentStated && /\bTANGENT\b/i.test(said);
         curveSpans.push({ start: from, end: c.end, curve: c });
         rx.lastIndex = Math.max(rx.lastIndex, c.end);
       } else {
@@ -2368,7 +2594,7 @@ function parseCourses(input, opts = {}) {
 
     const b = parseBearingAt(text, at);
     if (b && b.invalid) {
-      notes.push(`Invalid bearing "${b.raw}" — degrees must be 0–90 and minutes/seconds must be below 60; call not plotted.`);
+      notes.push(`Invalid bearing "${b.raw}" — ${b.reason || 'degrees must be 0–90 and minutes/seconds must be below 60'}; call NOT plotted.`);
       spans.push({ start: at, end: b.end, kind: 'invalid', label: 'Invalid bearing' });
       prevEnd = b.end;
       RE_BEARING_SCAN.lastIndex = Math.max(RE_BEARING_SCAN.lastIndex, b.end);
@@ -2416,6 +2642,13 @@ function parseCourses(input, opts = {}) {
     spans.push({ start: at, end: dist.end, kind: 'line', label: 'Plotted line' });
 
     if (dist.bare && notes.length < 12) notes.push(`Call "${text.slice(at, dist.end).trim()}" states no unit — plotted as ${/["”]\s*$/.test(text.slice(at, dist.end)) ? 'inches (" mark); verify it is not feet' : 'feet'}.`);
+    if (/\d,\d{1,2}(?!\d)|\d,\d{4,}/.test(dist.raw)) {
+      const msg = `"${dist.raw}" has an odd comma and was read as ${dist.feet.toLocaleString('en-US')} ft. If the comma is a decimal point, change it to a full stop.`;
+      notes.push(msg); issues.push(msg);
+    }
+    if (dist.unreadPart && /passing/.test(dist.unreadPart)) notes.push(`"${dist.raw}" is only a passing distance; the full length of this call was NOT plotted from the deed.`);
+    else if (dist.unreadPart) notes.push(`"${dist.unreadPart}" after "${dist.raw}" was not read as part of the distance and is NOT plotted \u2014 check the call.`);
+    if (dist.unreadPart) issues.push(`Check the length of "${text.slice(at, dist.end).replace(/\s+/g, ' ').trim().slice(0, 90)}": ${/passing/.test(dist.unreadPart) ? 'the deed only gives a passing distance, so the full length is uncertain' : `"${dist.unreadPart}" was not included`}.`);
     if (dist.unknownUnit) notes.push(`Unrecognized unit in "${dist.raw}" — plotted as feet.`);
     if (b.precision === 1 && b.bearing.d % 1 === 0 && !b.axisCall && !b.quadrantOnly && notes.length < 12) notes.push(`Bearing "${b.raw}" gives degrees only (no minutes or seconds).`);
 
@@ -2454,8 +2687,33 @@ function parseCourses(input, opts = {}) {
           const dropped = courses.slice(courses.length - j);
           courses.length -= j;
           notes.push(`The last ${j} call${j > 1 ? 's' : ''} (${dropped.map((c) => c.raw).join('; ').slice(0, 70)}) came after the figure already closed — dropped as extra reference.`);
+          issues.push(`The last ${j} call${j > 1 ? 's were' : ' was'} left out because the figure had already closed. Check that ${j > 1 ? 'they are' : 'it is'} not part of the boundary.`);
           break;
         }
+      }
+    }
+  }
+
+  /* --- closing line with no bearing ----------------------------------------
+   * "thence in a straight line to the point of beginning": the words fix the line, so draw it,
+   * but say so, because the figure can then no longer prove the other calls. */
+  if (courses.length >= 2 && !opts.isTie && courses.every((c) => c.type === 'line' || c.radius > 0)) {
+    const lastEnd = courses[courses.length - 1].endOffset;
+    const rem = text.slice(lastEnd, windowEnd);
+    const cl = rem.match(/^[^;]*?;?\s*(?:AND\s+)?\bTHENCE\b((?:(?!\bTHENCE\b)[^;]){0,220}?)\b(?:TO|AT)\s+(?:THE\s+)?(?:POINT\s+(?:OR|AND)\s+)?(?:FIRST\s+MENTIONED\s+POINT\s+(?:OR|AND)\s+)?(?:TRUE\s+|REAL\s+)?(?:(?:POINT|PLACE)\s+(?:(?:OR|AND)\s+PLACE\s+)?OF\s+)?BEGINNING\b/i);
+    if (cl && !/\b(?:CREEK|RIVER|BRANCH|STREAM|BROOK|SHORE|LAKE|MEANDER\w*|WINDING\w*|CURV\w*|ARC|RADIUS|CENTER\s*LINE)\b/i.test(cl[1])) {
+      const tr0 = traverse(courses);
+      const gx = tr0.start.x - tr0.end.x, gy = tr0.start.y - tr0.end.y;
+      const gap = Math.hypot(gx, gy);
+      const said = cl[1].match(/(\d[\d,]*(?:\.\d+)?)\s*(FEET|FOOT|FT|POLES?|RODS?|CHAINS?|VARAS?|LINKS?|')(?![A-Za-z])/i);
+      const saidFt = said ? toFeet(num(said[1]), said[2]).feet : null;
+      if (gap > 1 && (saidFt == null || Math.abs(saidFt - gap) <= Math.max(0.5, gap * 0.01))) {
+        const az = normalizeAz(Math.atan2(gx, gy) * 180 / Math.PI);
+        const at = lastEnd + cl[0].search(/\bTHENCE\b/i);
+        courses.push({ type: 'line', offset: at, endOffset: lastEnd + cl[0].length, azimuth: az, bearing: azimuthToBearing(az), distance: gap, rawDistance: '', unit: 'feet', precision: 3, raw: 'closing line (no bearing in the deed)' });
+        spans.push({ start: at, end: lastEnd + cl[0].length, kind: 'line', label: 'Closing line drawn from the wording' });
+        const msg = `The last call gives no bearing, so a straight closing line of ${gap.toFixed(2)} ft was drawn${saidFt == null ? '' : ` (the deed says ${saidFt.toFixed(2)} ft)`}. The figure closes because of that line, not because the other calls were proven.`;
+        notes.push(msg); issues.push(msg);
       }
     }
   }
@@ -2470,9 +2728,26 @@ function parseCourses(input, opts = {}) {
   });
   const unconsumed = [];
   const suspiciousRe = /\d[\d,.]*\s*(?:FEET|FOOT|FT|VARAS?|VRS|LINKS?|CHAINS?|RODS?|METERS?|METRES?|M\b)|\d\s*\u00b0|\b(?:CURVE|ARC|RADIUS|MEANDERS?|PARALLEL|SAVE\s+AND\s+EXCEPT|LESS\s+AND\s+EXCEPT|NORTHERLY|SOUTHERLY|EASTERLY|WESTERLY|NON[-\s]?TANGENT)\b/i;
+  // Wording that belongs to a plotted call: "along the southerly boundary of Tract A", "(passing a pin at 31.98 feet)".
+  const SIDE_RX = /\b(?:NORTH|SOUTH)?(?:EAST|WEST|NORTH|SOUTH)ERLY(?=\s+(?:RIGHT|R\/W|LINE|SIDELINE|BOUNDARY|BOUND|SIDE|CORNER|MARGIN|EDGE|BANK|END)\b)/gi;
+  const lineSpan = (at, key) => spans.some((q) => (q.kind === 'line' || q.kind === 'curve') && Math.abs(q[key] - at) <= 1);
+  const calmGap = (g, gStart, gEnd) => {
+    let out = g.replace(/[^;]+/g, (q) => maskPassing(q));
+    // the same length repeated in other units or as measured: "(100.00 feet)", "(deed) 100.02 feet (measured)"
+    out = out.replace(/\(\s*(?:DEED|D|RECORD(?:ED)?|R|PLAT|P|CALLED|CALC(?:ULATED)?|C|MEASURED|M)\.?\s*\)\s*,?\s*\d[\d,]*(?:\.\d+)?\s*(?:FEET|FOOT|FT|')\.?\s*\(\s*(?:DEED|D|RECORD(?:ED)?|R|PLAT|P|CALLED|CALC(?:ULATED)?|C|MEASURED|M)\.?\s*\)/gi, (q) => ' '.repeat(q.length));
+    if (lineSpan(gStart, 'end')) out = out.replace(/^\s*\(\s*\d[\d,]*(?:\.\d+)?\s*(?:FEET|FOOT|FT|METERS?|METRES?|M|CHAINS?|RODS?|VARAS?)\.?\s*\)/i, (q) => ' '.repeat(q.length));
+    const th = [...out.matchAll(/\bTHENCE\b/gi)].map((q) => q.index);
+    const semi = out.indexOf(';');
+    const headEnd = Math.min(th.length ? th[0] : out.length, semi >= 0 ? semi : out.length);
+    const tailAt = th.length ? th[th.length - 1] : out.length;
+    const hush = (q) => q.replace(SIDE_RX, (w) => ' '.repeat(w.length));
+    const head = lineSpan(gStart, 'end') ? hush(out.slice(0, headEnd)) : out.slice(0, headEnd);
+    const tail = lineSpan(gEnd, 'start') ? hush(out.slice(tailAt)) : out.slice(tailAt);
+    return head + out.slice(headEnd, tailAt) + tail;
+  };
   const checkGap = (gStart, gEnd) => {
     if (gEnd <= gStart) return;
-    const rawGap = text.slice(gStart, gEnd);
+    const rawGap = calmGap(text.slice(gStart, gEnd), gStart, gEnd);
     rawGap.split(/(?<=;)|\n/).forEach((part) => {
       const idx = rawGap.indexOf(part);
       const t = part.trim();
@@ -2486,6 +2761,9 @@ function parseCourses(input, opts = {}) {
       if (!tNoParens) return;
       const tClean = t.replace(/\b(?:CONTAINING|CONTAINS)\b[\s\S]*$/i, '').replace(/\b\d[\d,]*(?:\.\d+)?\s*ACRES?\b[\s\S]*$/i, '').trim();
       if (!tClean || !suspiciousRe.test(tClean)) return;
+      // "to the Southerly right of way line of the canal" only says where the call before it ends.
+      if (/^,?\s*TO\s/i.test(tClean) && !/\b(?:THENCE|THEN|ALONG|WITH|RUN(?:S|NING)?|FOLLOW\w*|CONTINU\w*|BY|UP|DOWN|AND)\b/i.test(tClean)
+          && !suspiciousRe.test(tClean.replace(/\b(?:NORTH|SOUTH)?(?:EAST|WEST|NORTH|SOUTH)ERLY(?=\s+(?:RIGHT|R\/W|LINE|BOUNDARY|SIDE|CORNER|MARGIN|EDGE|BANK|END)\b)/gi, ''))) return;
       // Ignore routine monument descriptions like "to a 1/2 inch iron rod"
       if (/^(?:TO\s+A\s+)?(?:\d+\/\d+\s*(?:INCH|")?\s*)?(?:IRON\s+(?:ROD|PIN|PIPE)|REBAR|STAKE|POINT\s+FOR\s+CORNER)/i.test(tClean) && !/\b(?:CURVE|ARC|RADIUS|EXCEPT|PARALLEL|MEANDER|DEG|\u00b0)\b/i.test(tClean)) return;
       const absStart = gStart + Math.max(0, idx) + part.indexOf(tClean);
@@ -2509,7 +2787,7 @@ function parseCourses(input, opts = {}) {
   let tie = null;
   if (commIdx >= 0 && windowStart > commIdx) {
     const seg = text.slice(commIdx, windowStart);
-    const sub = parseCourses(seg.replace(/\bCOMMENCI\w*/i, 'BEGINNING'));
+    const sub = parseCourses(seg.replace(/\b(?:COMMENC(?!EMENT)\w*|REFERRING\s+TO|STARTING\s+AT)/i, 'BEGINNING'), { isTie: true });
     const subCourses = sub.courses || [];
     const legs = subCourses.filter((c) => c.type === 'line' && c.distance > 0);
     if (legs.length && legs.length === subCourses.length) {
@@ -2585,15 +2863,25 @@ function parseCourses(input, opts = {}) {
           tie: excParsed.tie,
           statedAcres: excParsed.statedAcres,
           notes: excParsed.notes || [],
+          issues: excParsed.issues || [],
         });
         notes.push(`Exception ${idx + 1} parsed (${excParsed.courses.length} courses${anchored ? ', anchored to main tract' : ', origin not anchored to main POB'}).`);
       } else {
-        notes.push(`Exception ${idx + 1} ("${m0[0].toUpperCase()}") has no closed metes-and-bounds boundary and was not subtracted.`);
+        const what = excSlice.replace(/\s+/g, ' ').trim().slice(0, 90).replace(/[.;,\s]+$/, '');
+        const notLand = /\b(?:OIL|GAS|MINERALS?|COAL|ORES?|ROYALT\w*|EASEMENTS?|RESERVATIONS?|RESTRICTIONS?|COVENANTS?|WATER\s+RIGHTS?|TAXES)\b/i.test(excSlice.slice(0, 200))
+          && !/\b(?:FEET|FOOT|FT|ACRES?|HALF|QUARTER|STRIP|LOTS?|PORTION|PART|TRACT|PARCEL)\b|1\/[248]/i.test(excSlice.slice(0, 200));
+        if (notLand) {
+          notes.push(`"${m0[0].toUpperCase()} ${what}" looks like a reservation of rights, not land, so nothing was subtracted.`);
+        } else {
+          notes.push(`Exception ${idx + 1} ("${m0[0].toUpperCase()}") has no closed metes-and-bounds boundary and was not subtracted.`);
+          issues.push(`Exception NOT subtracted: "${m0[0].toUpperCase()} ${what}". The area shown still includes it.`);
+        }
       }
     });
   } else if (!opts.isException) {
     const proseExc = text.slice(windowStart).match(/[;,]\s*(?<!\bOR\s)(LESS|EXCEPT(?:ING)?|SAVING)\s+(?!AND\s+EXCEPT\b)(?:OUT\s+)?((?:THE\s+)?[^;.]{5,120})/i);
     if (proseExc && !/\bMORE\s+OR\s+LESS\b/i.test(proseExc[0])) {
+      issues.push(`Exception NOT subtracted: "${proseExc[1]} ${proseExc[2].trim().slice(0, 85)}". The area shown still includes it.`);
       notes.push(`Prose exception noted but not subtracted from the plotted area: "${proseExc[1]} ${proseExc[2].trim().slice(0, 85)}" — verify manually.`);
     }
   }
@@ -2603,6 +2891,7 @@ function parseCourses(input, opts = {}) {
   return {
     courses,
     notes,
+    issues,
     spans: spans.sort((a, b) => a.start - b.start),
     unconsumed,
     windowStart,
@@ -2667,7 +2956,7 @@ function extractReferences(text) {
 function extractLegalBlock(text) {
   const t = clean(text);
   let start = t.search(/BEGINNING\s+(?:AT|at)\b/i);
-  const cIdx = t.search(/\bCOMMENCI\S*/);
+  const cIdx = t.search(/\bCOMMENC(?!EMENT)\w*/);
   if (start < 0 && cIdx >= 0) start = cIdx;
   if (start < 0) return null;
   const after = t.slice(start);
@@ -2685,7 +2974,9 @@ function extractLegalBlock(text) {
 function detectKind(text) {
   const t = clean(text).toUpperCase();
   const allUnits = 'FEET|FOOT|FT\\.?|VARAS?|VRS\\.?|LINKS?|CHAINS?|RODS?|POLES?|PERCHES?|METERS?|METRES?|KILOMETERS?|MILES?|KM|MI|M';
-  const hasUnit = new RegExp(`\\b(?:${allUnits})\\b`).test(t);
+  // 200' or 200.00' counts as a unit, but the minutes in 45°30' E do not.
+  const hasFootMark = /(?:^|[\s,(])\d[\d,]*(?:\.\d+)?\s*'(?!\s*(?:\d+(?:\.\d+)?\s*(?:"|'')?\s*)?(?:EAST|WEST|E|W)\b)/.test(t);
+  const hasUnit = hasFootMark || new RegExp(`\\b(?:${allUnits})\\b`).test(t);
   const hasThence = /\bTHENCE\b/.test(t);
   const hasDeg = /\d\s*(?:°|º|DEG(?:REES?)?\b)/.test(t)
     || /\b[NS]\s*\d{1,2}\s*[ °º]\s*\d{1,2}\s*['’]?\s*(?:\d{1,2}\s*["”]?\s*)?[EW]\b/.test(t)
@@ -2697,6 +2988,8 @@ function detectKind(text) {
       && (/\b(?:NE|NW|SE|SW)\s*(?:\/|\b)/.test(t) || /\bALL\s+(?:OF\s+)?(?:THE\s+)?SEC(?:TION)?\b/.test(t) || /\b(?:TOWNSHIP|RANGE)\b/.test(t) || /\bT\.?\s*\d+\s*[NS]\b/.test(t));
   if (hasCalls) return 'metes';
   if (hasSectional) return 'sectional';
+  // "NORTHERLY by Main Street, 100 feet; EASTERLY by Lot 6 ...": neighbours and lengths, no angles.
+  if ((t.match(/\b(?:NORTH|SOUTH|EAST|WEST)(?:EAST|WEST)?(?:ERLY)?\s*:?\s*(?:BY|ON|ALONG|UPON)\b/g) || []).length >= 3 && /\bBOUNDED\b|\bFEET\b/.test(t)) return 'bounds';
   if (/\bLOTS?\b/.test(t)) return 'lot';
   return 'unknown';
 }
@@ -3204,7 +3497,7 @@ function buildLotDiagram(o = {}) {
 
 /* ===== js/deed-plot.js ===== */
 const __m_deed_plot = (() => {
-  const { traverse, areaAcres, polygonPerimeter, centroid, bounds, bearingText, azimuthToBearing, formatDMS, round, shapeName, interiorAngles, SQFT_PER_ACRE, CLOSE_TOLERANCE_FT, exactAreaSqFt, hasSelfIntersection, pointInPolygon } = __m_geo;
+  const { traverse, areaAcres, polygonPerimeter, centroid, bounds, bearingText, azimuthToBearing, formatDMS, round, shapeName, interiorAngles, SQFT_PER_ACRE, CLOSE_TOLERANCE_FT, areaSqFt, balanceRing, unionAreaSqFt, exactAreaSqFt, hasSelfIntersection, pointInPolygon } = __m_geo;
 /*
  * deed-plot.js — draws the shape of land.
  *
@@ -3360,7 +3653,12 @@ function plotTraverse({ courses, statedAcres = null, title = 'Tract', opts = {},
   const vertices = tr.vertices.slice(1);
   const dense = tr.dense;
   const closed = tr.closureError <= CLOSE_TOLERANCE_FT && vertices.length > 2;
-  const selfIntersecting = hasSelfIntersection(dense);
+  // A rounding gap makes the last call overshoot the first one; judge the shape with the gap spread out.
+  const nearlyCloses = !closed && vertices.length > 2 && tr.closureError <= 1;
+  const balanced = nearlyCloses ? balanceRing(dense) : null;
+  const selfIntersecting = hasSelfIntersection(balanced || dense);
+  const approxAreaAcres = balanced && !selfIntersecting && tr.perimeter / tr.closureError >= 1000
+    ? areaSqFt(balanced) / SQFT_PER_ACRE : null;
   if (selfIntersecting) {
     tr.notes.push('Boundary crosses itself (self-intersecting traverse) — verify bearings, turn directions, and call order before relying on the area.');
   }
@@ -3393,12 +3691,13 @@ function plotTraverse({ courses, statedAcres = null, title = 'Tract', opts = {},
     } else if (!excClosed) {
       tr.notes.push(`${tag} does not close (misclosure ${excTr.closureError.toFixed(2)} ft) — not subtracted.`);
     } else if (closed) {
-      const excCent = centroid(excTr.dense);
-      const inside = pointInPolygon(excCent, dense) && excVerts.every((v) => pointInPolygon(v, dense));
+      // Area of the exception that falls outside the tract; a rounding sliver along a shared line is allowed.
+      const outsideSqFt = unionAreaSqFt([dense, excTr.dense]) - areaSqFt(dense);
+      const inside = outsideSqFt <= Math.max(0.5, CLOSE_TOLERANCE_FT * excTr.perimeter);
       if (inside) {
         cutApplied = true;
       } else {
-        tr.notes.push(`${tag} lies outside the main tract boundary — not subtracted.`);
+        tr.notes.push(`${tag} lies at least partly outside the main tract boundary — not subtracted.`);
       }
     }
     excList.push({ tr: excTr, verts: excVerts, closed: excClosed, areaAcres: excArea, cutApplied, anchored: !!ex.anchored, tie: ex.tie || null, index: ex.index || (idx + 1) });
@@ -3427,9 +3726,22 @@ function plotTraverse({ courses, statedAcres = null, title = 'Tract', opts = {},
   // traverse has no defensible area.
   const grossArea = closed ? exactAreaSqFt(tr) / SQFT_PER_ACRE : null;
   const cutList = excList.filter((e) => e.cutApplied && e.areaAcres != null);
-  const exceptedAcres = grossArea != null ? cutList.reduce((s, e) => s + e.areaAcres, 0) : 0;
+  const excSum = cutList.reduce((s, e) => s + e.areaAcres, 0);
+  let excOverlap = 0;
+  if (cutList.length > 1) {
+    const rings = cutList.map((e) => e.tr.dense);
+    const ov = (rings.reduce((s, q) => s + areaSqFt(q), 0) - unionAreaSqFt(rings)) / SQFT_PER_ACRE;
+    if (ov * SQFT_PER_ACRE > 0.5) {
+      excOverlap = ov;
+      tr.notes.push(`The exceptions overlap each other by ${ov.toFixed(4)} ac — the shared part is subtracted once.`);
+    }
+  }
+  const exceptedAcres = grossArea != null ? Math.max(0, excSum - excOverlap) : 0;
   const area = grossArea != null ? Math.max(0, grossArea - exceptedAcres) : null;
   const perim = tr.perimeter;
+  if (grossArea != null && grossArea * SQFT_PER_ACRE < perim * perim * 1e-4) {
+    tr.warnings.push('The figure has almost no area: the calls run back over themselves, so a bearing was probably misread.');
+  }
 
   const out = [];
   out.push(`<rect x="${round(vx0, 2)}" y="${round(vy0, 2)}" width="${round(W, 2)}" height="${round(H, 2)}" fill="${COLORS.paper}"/>`);
@@ -3440,7 +3752,14 @@ function plotTraverse({ courses, statedAcres = null, title = 'Tract', opts = {},
   if (cutList.length) {
     const ringPath = (pts) => 'M ' + pts.map((p) => `${round(p.x, 2)} ${round(-p.y, 2)}`).join(' L ') + ' Z';
     const holePaths = cutList.map((e) => ringPath(e.tr.dense)).join(' ');
+    if (excOverlap) {
+      // even-odd would refill the shared part, so overlapping holes are masked out instead
+      out.push(`<mask id="excCut" maskUnits="userSpaceOnUse" x="${round(vx0, 2)}" y="${round(vy0, 2)}" width="${round(W, 2)}" height="${round(H, 2)}"><rect x="${round(vx0, 2)}" y="${round(vy0, 2)}" width="${round(W, 2)}" height="${round(H, 2)}" fill="#fff"/>${cutList.map((e) => `<path d="${ringPath(e.tr.dense)}" fill="#000"/>`).join('')}</mask>`);
+      out.push(`<path d="${ringPath(dense)}" fill="${COLORS.fill}" mask="url(#excCut)"/>`);
+      out.push(poly(dense, { fill: 'none', stroke: COLORS.boundary, 'stroke-width': sw, 'stroke-linejoin': 'round' }));
+    } else {
     out.push(`<path d="${ringPath(dense)} ${holePaths}" fill="${COLORS.fill}" fill-rule="evenodd" stroke="${COLORS.boundary}" stroke-width="${round(sw, 2)}" stroke-linejoin="round"/>`);
+    }
   } else {
     out.push(poly(dense, { fill: COLORS.fill, stroke: COLORS.boundary, 'stroke-width': sw, 'stroke-linejoin': 'round' }));
   }
@@ -3598,7 +3917,10 @@ function plotTraverse({ courses, statedAcres = null, title = 'Tract', opts = {},
     svg, empty: false,
     areaAcres: area, grossAreaAcres: grossArea, exceptedAcres,
     areaSqFt: area == null ? null : area * SQFT_PER_ACRE, perimeter: perim,
-    closureError: tr.closureError, closes: closed, selfIntersecting,
+    closureError: tr.closureError, closes: closed, selfIntersecting, approxAreaAcres,
+    assumedTangent: tr.assumedTangent,
+    warnings: [...tr.warnings, ...excList.flatMap((e) => (e.tr.warnings || []).map((w) => `Exception ${e.index}, ${w.charAt(0).toLowerCase()}${w.slice(1)}`))],
+    exceptionStatus: excList.map((e) => ({ index: e.index, anchored: e.anchored, closed: e.closed, cut: e.cutApplied, areaAcres: e.areaAcres, closureError: e.tr.closureError })),
     deflectionSumDeg: tr.deflectionSumDeg, badDeflection,
     statedAcres, statedDelta: statedAcres && area != null ? area - statedAcres : null,
     shape: shapeName(vertices), vertices, segments: tr.segments,
@@ -3965,16 +4287,47 @@ function closureHints(courses) {
   const seen = new Set();
   return out.filter((o) => (seen.has(o.text) ? false : seen.add(o.text))).slice(0, 3).map((o) => o.text);
 }
+/** Compare computed with stated acreage. With exceptions the deed may state gross or net, so the closer one is used. */
+function compareAcres(parsed, res) {
+  if (res.areaAcres == null) return null;
+  const cut = res.exceptedAcres > 0;
+  let label, stated, calc;
+  if (cut && parsed.netStatedAcres) { label = 'Stated net'; stated = parsed.netStatedAcres; calc = res.areaAcres; }
+  else if (parsed.statedAcres) {
+    stated = parsed.statedAcres; label = 'Stated'; calc = res.areaAcres;
+    if (cut && Math.abs(res.grossAreaAcres - stated) < Math.abs(res.areaAcres - stated)) { label = 'Stated gross'; calc = res.grossAreaAcres; }
+  } else return null;
+  const diff = calc - stated, pct = Math.abs(diff / stated) * 100;
+  const dp = (String(stated).split('.')[1] || '').length;
+  // Allow for the rounding of the stated figure, but never more than 2%.
+  const exactPct = Math.min(2, Math.max(0.5, (0.5 / 10 ** dp) / stated * 100));
+  return { label, stated, calc, diff, pct, level: pct <= exactPct + 1e-9 ? 'agree' : pct <= 2 ? 'close' : 'off' };
+}
+
 function renderVerdict(parsed, res) {
   const box = $('#plotVerdict');
   const tol = __m_geo.CLOSE_TOLERANCE_FT;
   const err = res.closureError;
   const ratio = err > 0 ? Math.round(res.perimeter / err) : null;
   const ratioTxt = ratio && ratio < 10000000 ? ` (1:${ratio.toLocaleString('en-US')})` : ' (exact)';
+  const allRead = !(parsed.unconsumed && parsed.unconsumed.length) && !(parsed.notes || []).some((n) => /\bNOT plotted\b/.test(n));
   let tone, head, lines = [];
+  const cmp = compareAcres(parsed, res);
+  const issues = [...(res.warnings || []), ...(parsed.issues || [])];
+  (parsed.exceptions || []).forEach((ex) => (ex.issues || []).forEach((t) => issues.push(`Exception ${ex.index}: ${t}`)));
+  (res.exceptionStatus || []).filter((e) => !e.cut).forEach((e) => {
+    const why = !e.anchored ? 'its position is not tied to the main tract'
+      : !e.closed ? `it does not close (${e.closureError.toFixed(2)} ft)`
+        : err > tol ? 'the main tract does not close' : 'it falls at least partly outside the main tract';
+    issues.push(`Exception ${e.index} NOT subtracted: ${why}.${res.areaAcres != null ? ' The area shown still includes it.' : ''}`);
+  });
   if (err <= tol) {
-    tone = 'good';
-    head = `✔ CLOSES — misclosure ${err.toFixed(3)} ft${ratioTxt}. Every call was read and the figure returns to its start.`;
+    const clean = allRead && !issues.length && (!cmp || cmp.level === 'agree') && !res.selfIntersecting && !res.badDeflection;
+    tone = clean ? 'good' : 'warn';
+    head = allRead && !clean
+      ? `⚠ CLOSES, BUT NEEDS A CHECK — misclosure ${err.toFixed(3)} ft${ratioTxt}. The calls return to the start, but see the point${issues.length > 1 ? 's' : ''} below.`
+      : allRead ? `✔ CLOSES — misclosure ${err.toFixed(3)} ft${ratioTxt}. Every call was read and the figure returns to its start.`
+      : `⚠ CLOSES, BUT SOME TEXT WAS NOT READ — misclosure ${err.toFixed(3)} ft${ratioTxt}. Check whether the unread part is a boundary call before relying on the area.`;
   } else if (err <= 1) {
     tone = 'warn';
     head = `⚠ NEARLY CLOSES — misclosure ${err.toFixed(2)} ft (1:${ratio.toLocaleString('en-US')}). Probably rounding in the description, but compare the calls with the original.`;
@@ -3982,9 +4335,13 @@ function renderVerdict(parsed, res) {
     tone = 'bad';
     head = `✖ DOES NOT CLOSE — misclosure ${err.toFixed(2)} ft. A call was probably misread, mistyped in the deed, or is missing, so area is not reported.`;
     const hints = closureHints(parsed.courses);
+    if (res.assumedTangent && res.assumedTangent.length) lines.push(`Check first: call${res.assumedTangent.length > 1 ? 's' : ''} ${res.assumedTangent.join(', ')} ${res.assumedTangent.length > 1 ? 'are curves' : 'is a curve'} with no reference bearing, drawn as a smooth continuation of the call before.`);
     if (hints.length) { lines.push('Most likely cause:'); hints.forEach((h) => lines.push('• ' + h)); }
     else lines.push('No single line call explains the gap. Check the curve data and the ties, or more than one call may be off.');
-    lines.push('Compare these calls with the original deed; fix the pasted text and plot again.');
+    lines.push(proMode ? 'Compare these calls with the original deed, correct them and plot again.' : 'Compare these calls with the original deed; fix the pasted text and plot again.');
+  }
+  if (res.approxAreaAcres != null) {
+    lines.push(`Approximate area with the ${err.toFixed(2)} ft gap spread over all calls: ${res.approxAreaAcres.toFixed(3)} ac${parsed.exceptions && parsed.exceptions.length ? ', before any exception' : ''}${parsed.statedAcres ? ` (stated ${parsed.statedAcres} ac)` : ''}. Use it as a check only.`);
   }
   if (res.selfIntersecting) {
     tone = 'bad';
@@ -4004,15 +4361,14 @@ function renderVerdict(parsed, res) {
   if (res.exceptedAcres > 0 && res.grossAreaAcres != null && res.areaAcres != null) {
     lines.push(`Exception subtracted: gross ${res.grossAreaAcres.toFixed(4)} ac − excepted ${res.exceptedAcres.toFixed(4)} ac = net ${res.areaAcres.toFixed(4)} ac.`);
   }
-  const compareTarget = (res.exceptedAcres > 0 && parsed.netStatedAcres) ? parsed.netStatedAcres : parsed.statedAcres;
-  if (compareTarget && res.areaAcres != null) {
-    const label = (res.exceptedAcres > 0 && parsed.netStatedAcres) ? 'Stated net' : 'Stated';
-    const diff = res.areaAcres - compareTarget;
-    const pct = Math.abs(diff / compareTarget) * 100;
-    lines.push(pct <= 2
-      ? `${label} ${compareTarget} ac vs computed ${res.areaAcres.toFixed(3)} ac — agrees.`
-      : `⚠ ${label} ${compareTarget} ac vs computed ${res.areaAcres.toFixed(3)} ac (${diff >= 0 ? '+' : ''}${diff.toFixed(3)} ac) — does not agree; check for an excepted portion or a wrong call.`);
+  if (cmp) {
+    const base = `${cmp.label} ${cmp.stated} ac vs computed ${cmp.calc.toFixed(3)} ac`;
+    const gap = `(${cmp.diff >= 0 ? '+' : ''}${cmp.diff.toFixed(3)} ac, ${cmp.pct.toFixed(1)}%)`;
+    lines.push(cmp.level === 'agree' ? `${base} — agrees.`
+      : cmp.level === 'close' ? `⚠ ${base} ${gap} — close, but more than rounding explains. Recheck the calls.`
+        : `⚠ ${base} ${gap} — does not agree; check for an excepted portion or a wrong call.`);
   }
+  lines.unshift(...issues.map((t) => `⚠ ${t}`));
   box.dataset.tone = tone;
   box.innerHTML = `<strong>${escHtml(head)}</strong>${lines.length ? '<div style="margin-top:6px">' + lines.map((l) => escHtml(l)).join('<br>') + '</div>' : ''}`;
   box.classList.remove('hidden');
@@ -4118,13 +4474,11 @@ function showTraverse(parsed, text) {
   if (res.exceptedAcres > 0 && res.grossAreaAcres != null) {
     items.push(['Gross / excepted', `${res.grossAreaAcres.toFixed(2)} / ${res.exceptedAcres.toFixed(2)} <small>ac</small>`]);
   }
-  const compareStated = (res.exceptedAcres > 0 && parsed.netStatedAcres) ? parsed.netStatedAcres : res.statedAcres;
-  if (compareStated && res.areaAcres != null) {
-    const diff = res.areaAcres - compareStated;
-    const pct = (diff / compareStated) * 100;
-    items.push([res.exceptedAcres > 0 && parsed.netStatedAcres ? 'Stated net' : 'Stated area', `${compareStated.toFixed(2)} <small>ac</small>`]);
-    items.push(['Difference', `${diff >= 0 ? '+' : ''}${diff.toFixed(3)} <small>ac</small> (${pct.toFixed(2)}%)`,
-      Math.abs(pct) > 2 ? 'bad' : 'good']);
+  const cmp = compareAcres(parsed, res);
+  if (cmp) {
+    items.push([cmp.label === 'Stated' ? 'Stated area' : cmp.label, `${cmp.stated.toFixed(2)} <small>ac</small>`]);
+    items.push(['Difference', `${cmp.diff >= 0 ? '+' : ''}${cmp.diff.toFixed(3)} <small>ac</small> (${(cmp.diff / cmp.stated * 100).toFixed(2)}%)`,
+      cmp.level === 'agree' ? 'good' : 'bad']);
   }
   items.push(['Closure', `${res.closureError.toFixed(3)} <small>ft</small>`, res.closureError <= __m_geo.CLOSE_TOLERANCE_FT ? 'good' : 'bad']);
   if (res.deflectionSumDeg != null && res.closes) {
@@ -4136,10 +4490,10 @@ function showTraverse(parsed, text) {
   plotMetrics(items);
 
   const notes = [...(parsed.notes || []), ...(res.notes || [])];
-  if (compareStated && res.areaAcres != null) {
-    const diff = Math.abs(res.areaAcres - compareStated);
-    if (diff > Math.max(0.02, compareStated * 0.02)) {
-      notes.unshift(`Computed area (${res.areaAcres.toFixed(4)} ac) differs from the stated ${compareStated} ac by ${diff.toFixed(4)} ac — check for a mis-typed call or an excepted portion.`);
+  if (cmp) {
+    const diff = Math.abs(cmp.diff);
+    if (diff > Math.max(0.02, cmp.stated * 0.02)) {
+      notes.unshift(`Computed area (${cmp.calc.toFixed(4)} ac) differs from the stated ${cmp.stated} ac by ${diff.toFixed(4)} ac — check for a mis-typed call or an excepted portion.`);
     }
   }
   plotNotes(notes);
@@ -4161,6 +4515,13 @@ const runPlot = guard(async () => {
 
   let mode = $('#plotKind').value;
   if (mode === 'auto') mode = detectKind(text);
+  if (mode === 'bounds') {
+    plotMetrics([]); renderCourseTable([]);
+    view.innerHTML = '<p class="empty" style="padding:20px">Not plotted. This deed names the neighbours on each side and the lengths, but gives no bearings or corner angles, so its shape cannot be drawn from the words alone.</p>';
+    plotNotes(['Bounds-only description: get the recorded plan or survey for the bearings, then use Enter calls.']);
+    lastPlot = null;
+    return;
+  }
   if (mode === 'unknown') {
     plotMetrics([]);
     renderCourseTable([]);
@@ -4183,7 +4544,7 @@ const runPlot = guard(async () => {
       if (saved) applyLotForm(saved);
       $('#plotLotForm').classList.remove('hidden');
       $('#lotSaved').textContent = saved ? `Saved dimensions found for ${key}` : 'No saved dimensions for this block yet.';
-      plotLotNow(refs);
+      plotLotNow(refs, !saved);
       $('#plotNotes').innerHTML = '';
       plotNotes([
         'Lot & block descriptions are geometric only with the recorded plat. Enter the lot width and depth from the plat (or from any survey of the lot) and the diagram will draw the lot inside its block.',
@@ -4251,7 +4612,7 @@ function lotFormValues() {
   };
 }
 
-const plotLotNow = (refs) => {
+const plotLotNow = (refs, example) => {
   const refs2 = refs || extractReferences($('#plotInput').value);
   const v = lotFormValues();
   const built = buildLotDiagram({ ...v, lot: (refs2.lot || '').replace(/^LOTS?\s*/i, ''), block: (refs2.block || '').replace(/^BLOCK\s*/i, '') });
@@ -4260,7 +4621,14 @@ const plotLotNow = (refs) => {
   const res = plot.plotLot(built, { title });
   lastPlot = { kind: 'lot', res, built, text: $('#plotInput').value, title };
   mountPlot(res.svg);
-  plotMetrics([
+  const vb = $('#plotVerdict');
+  vb.classList.remove('hidden');
+  vb.dataset.tone = 'warn';
+  vb.innerHTML = example
+    ? '<strong>\u26a0 EXAMPLE SIZE ONLY \u2014 this lot was not measured from your text.</strong><div style="margin-top:6px">The deed gives no lot dimensions. Enter the width and depth from the recorded plat, then press Plot lot.</div>'
+    : '<strong>\u26a0 DRAWN FROM THE DIMENSIONS YOU ENTERED</strong><div style="margin-top:6px">Check them against the recorded plat. The text itself does not prove the size.</div>';
+  if (example) plotMetrics([['Lot area', '<small>enter the plat dimensions</small>', 'bad'], ['Example drawn', `${v.lotWidth}\u2032 \u00d7 ${v.lotDepth}\u2032`]]);
+  else plotMetrics([
     ['Lot area', `${built.lotAcres.toFixed(4)} <small>ac</small>`, 'good'],
     ['Lot area', `${Math.round(built.lotAcres * 43560).toLocaleString('en-US')} <small>ft²</small>`],
     ['Lot dimensions', `${v.lotWidth}′ × ${v.lotDepth}′`],
@@ -4478,9 +4846,35 @@ function proCheck(label, name, checked) {
   return el('label', { class: 'pro-check', title: 'Use the major arc (>180°) when solving from radius and chord' }, [input, el('span', { text: label })]);
 }
 function renumberPro() {
-  document.querySelectorAll('#proRows .pro-row').forEach((r, i) => { r.querySelector('.n').textContent = `${i + 1}. ${r.dataset.type === 'curve' ? 'Curve' : 'Line'}`; });
+  let n = 0, e = 0;
+  [...$('#proRows').children].forEach((r) => {
+    if (r.dataset.div === 'path') { e += 1; n = 0; r.querySelector('strong').textContent = `Exception ${e}: path from the main Point of Beginning`; return; }
+    if (r.dataset.div === 'edge') { n = 0; r.querySelector('strong').textContent = `Exception ${e}: boundary`; return; }
+    n += 1;
+    r.querySelector('.n').textContent = `${n}. ${r.dataset.type === 'curve' ? 'Curve' : 'Line'}`;
+  });
 }
-function addProRow(c, afterEl) {
+/** An exception is two dividers in the row list: the path to its start, then its boundary. */
+function addProException(ex) {
+  const rows = $('#proRows');
+  const edge = el('div', { class: 'pro-div', 'data-div': 'edge' }, [el('strong', { text: '' }), el('p', { text: 'Calls around the exception, back to its own start. + Line and + Curve below add here.' })]);
+  const path = el('div', { class: 'pro-div', 'data-div': 'path' }, [
+    el('strong', { text: '' }),
+    el('p', { text: 'Calls that lead from the main tract\u2019s Point of Beginning to where this exception starts. Leave empty only if it starts at that point.' }),
+    el('button', { class: 'btn sm', type: 'button', text: '+ Path line', onclick: () => addProRow({ type: 'line' }, edge) }),
+    el('button', { class: 'btn ghost sm', type: 'button', text: 'Remove exception', onclick: () => {
+      let x = path.nextElementSibling;
+      while (x && x.dataset.div !== 'path') { const nx = x.nextElementSibling; x.remove(); x = nx; }
+      path.remove(); renumberPro();
+    } }),
+  ]);
+  rows.append(path);
+  ((ex && ex.path) || []).forEach((c) => addProRow(c));
+  rows.append(edge);
+  ((ex && ex.courses) || [{ type: 'line' }]).forEach((c) => addProRow(c));
+  renumberPro();
+}
+function addProRow(c, beforeEl) {
   const isCurve = c.type === 'curve';
   const row = el('div', { class: 'pro-row', 'data-type': isCurve ? 'curve' : 'line' });
   row.append(el('strong', { class: 'n', text: '' }));
@@ -4489,14 +4883,15 @@ function addProRow(c, afterEl) {
     row.append(proField('Bearing', 'bearing', bt(c.azimuth), 160, "N 45°30'00\" E"));
     row.append(proField('Distance', 'distance', trimNum(c.distance, 4), 90, '0.00'));
   } else {
-    const initRefType = c.radialAzimuth != null ? 'radial' : (c.tangentInAzimuth != null ? 'tangentIn' : 'chord');
+    const noRef = c.radialAzimuth == null && c.tangentInAzimuth == null && c.chordAzimuth == null;
+    const initRefType = noRef && c.tangentStated ? 'tangent' : c.radialAzimuth != null ? 'radial' : (c.tangentInAzimuth != null ? 'tangentIn' : 'chord');
     const initRefVal = c.radialAzimuth != null ? c.radialAzimuth : (c.tangentInAzimuth != null ? c.tangentInAzimuth : c.chordAzimuth);
     row.append(proSelect('Turns', 'direction', [['0', 'choose…'], ['-1', 'Left'], ['1', 'Right']], String(c.direction || 0)));
     row.append(proField('Radius', 'radius', trimNum(c.radius, 4), 80));
     row.append(proField('Arc', 'arcLength', trimNum(c.arcLength, 4), 80));
     row.append(proField('Delta', 'delta', c.delta == null ? '' : dmsStr(c.delta), 100, "26°03'54\""));
     row.append(proField('Chord', 'chordLength', trimNum(c.chordLength, 4), 80));
-    row.append(proSelect('Ref type', 'refType', [['chord', 'Chord'], ['radial', 'Radial to ctr'], ['tangentIn', 'Tangent in']], initRefType));
+    row.append(proSelect('Ref type', 'refType', [['chord', 'Chord'], ['radial', 'Radial to ctr'], ['tangentIn', 'Tangent in'], ['tangent', 'Smooth from last call']], initRefType));
     row.append(proField('Ref bearing', 'refBearing', bt(initRefVal), 150, "N 34°45'30\" E"));
     row.append(proCheck('Major (>180°)', 'majorArc', !!c.majorArc));
   }
@@ -4505,19 +4900,49 @@ function addProRow(c, afterEl) {
   row.append(el('button', { class: 'btn ghost sm', text: '↓', title: 'Move down', onclick: () => { if (row.nextElementSibling) row.parentNode.insertBefore(row.nextElementSibling, row); renumberPro(); } }));
   row.append(el('button', { class: 'btn ghost sm', text: 'Delete', onclick: () => { row.remove(); renumberPro(); } }));
   row._orig = c;
-  $('#proRows').append(row);
+  if (beforeEl) $('#proRows').insertBefore(row, beforeEl); else $('#proRows').append(row);
   renumberPro();
   return row;
 }
-function loadProRows(courses) {
+function loadProRows(courses, exceptions) {
   $('#proRows').innerHTML = '';
   (courses || []).forEach((c) => addProRow(c));
+  const loose = [];
+  (exceptions || []).forEach((ex) => {
+    let path = [];
+    if (!ex.anchored) {
+      // An empty path line must be filled in before plotting, so the exception is never placed by guesswork.
+      path = [{ type: 'line' }];
+      loose.push(ex.index);
+    } else {
+      const s = ex.start || { x: 0, y: 0 };
+      if (ex.tie && Math.hypot(ex.tie.dx - s.x, ex.tie.dy - s.y) < 1e-6) path = ex.tie.legs;
+      else if (Math.hypot(s.x, s.y) > 0.005) path = [{ type: 'line', azimuth: __m_geo.normalizeAz(Math.atan2(s.x, s.y) * __m_geo.R2D), distance: Math.hypot(s.x, s.y) }];
+    }
+    addProException({ path, courses: ex.courses });
+  });
+  return loose;
 }
 function collectPro() {
-  const out = [];
+  const main = [];
   const msgs = [];
-  document.querySelectorAll('#proRows .pro-row').forEach((row, i) => {
-    const n = i + 1;
+  const exceptions = [];
+  let out = main, where = '', n = 0;
+  const finish = () => {
+    const ex = exceptions[exceptions.length - 1];
+    if (ex && ex.rows < 2) msgs.push(`Exception ${ex.index}: enter its boundary calls, or remove it.`);
+  };
+  [...$('#proRows').children].forEach((row) => {
+    if (row.dataset.div === 'path') {
+      finish();
+      exceptions.push({ index: exceptions.length + 1, path: [], courses: [], rows: 0 });
+      out = exceptions[exceptions.length - 1].path; n = 0; where = `Exception ${exceptions.length} path, `;
+      return;
+    }
+    if (row.dataset.div === 'edge') { out = exceptions[exceptions.length - 1].courses; n = 0; where = `Exception ${exceptions.length}, `; return; }
+    n += 1;
+    if (where && !where.includes('path')) exceptions[exceptions.length - 1].rows += 1;
+    const tag = `${where}${where ? 'call' : 'Call'} ${n}`;
     const get = (f) => { const x = row.querySelector(`[data-f="${f}"]`); return x ? (x.type === 'checkbox' ? x.checked : x.value.trim()) : ''; };
     const mark = (f, on) => { const x = row.querySelector(`[data-f="${f}"]`); if (x) x.classList.toggle('bad', !!on); };
     ['bearing', 'distance', 'direction', 'radius', 'arcLength', 'delta', 'refBearing', 'chordLength'].forEach((f) => mark(f, false));
@@ -4525,6 +4950,7 @@ function collectPro() {
     const len = (f) => {
       const v = get(f);
       if (v === '') return { v: null };
+      if (/,/.test(v) && !/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(v)) return { v: NaN, comma: true };
       const x = Number(v.replace(/,/g, ''));
       if (!isFinite(x) || x <= 0) return { v: NaN };
       return { v: __m_geo.toFeet(x, unit).feet };
@@ -4537,11 +4963,12 @@ function collectPro() {
       if (b.end < v.length && v.slice(b.end).replace(/[\s.,;]/g, '')) return { err: 'has extra characters after the bearing' };
       return { az: b.azimuth, b: b.bearing };
     };
-    const bad = (f, why) => { mark(f, true); msgs.push(`Call ${n}: ${f.replace(/([A-Z])/g, ' $1').toLowerCase()} ${why}.`); };
+    const bad = (f, why) => { mark(f, true); msgs.push(`${tag}: ${f.replace(/([A-Z])/g, ' $1').toLowerCase()} ${why}.`); };
+    const numWhy = (q) => (q.comma ? 'has a misplaced comma; use a full stop for decimals (200.50) and commas only for thousands (1,320)' : 'must be a positive number');
     if (row.dataset.type === 'line') {
       const b = brg('bearing', true); const d = len('distance');
       if (b.err) bad('bearing', b.err);
-      if (d.v === null) bad('distance', 'is required'); else if (Number.isNaN(d.v)) bad('distance', 'must be a positive number');
+      if (d.v === null) bad('distance', 'is required'); else if (Number.isNaN(d.v)) bad('distance', numWhy(d));
       if (!b.err && d.v > 0) out.push({ type: 'line', azimuth: b.az, bearing: b.b, distance: d.v, unit: 'feet', raw: `${get('bearing')} ${get('distance')} ${unit} (entered)` });
     } else {
       const dir = Number(get('direction')) || 0;
@@ -4551,14 +4978,16 @@ function collectPro() {
       const r = len('radius'), arc = len('arcLength'), ch = len('chordLength');
       const dl = get('delta') === '' ? null : parseAngle(get('delta'));
       let ok = true;
+      if (refType === 'tangent' && get('refBearing')) { bad('refBearing', 'must be empty for a smooth curve, or choose another Ref type'); ok = false; }
+      if (!out.length && !get('refBearing')) { bad('refBearing', 'is required because this curve is the first call (chord, radial or tangent bearing)'); ok = false; }
       if (!dir) { bad('direction', 'needs Left or Right'); ok = false; }
       const hasArcChord = arc.v > 0 && ch.v > 0;
-      if (r.v === null && !hasArcChord) { bad('radius', 'is required (or enter both arc and chord)'); ok = false; } else if (Number.isNaN(r.v)) { bad('radius', 'must be a positive number'); ok = false; }
-      if (Number.isNaN(arc.v)) { bad('arcLength', 'must be a positive number'); ok = false; }
-      if (Number.isNaN(ch.v)) { bad('chordLength', 'must be a positive number'); ok = false; }
+      if (r.v === null && !hasArcChord) { bad('radius', 'is required (or enter both arc and chord)'); ok = false; } else if (Number.isNaN(r.v)) { bad('radius', numWhy(r)); ok = false; }
+      if (Number.isNaN(arc.v)) { bad('arcLength', numWhy(arc)); ok = false; }
+      if (Number.isNaN(ch.v)) { bad('chordLength', numWhy(ch)); ok = false; }
       if (dl !== null && (!(dl > 0) || dl >= 360)) { bad('delta', 'could not be read (use decimal degrees or 26°03\'54")'); ok = false; }
       if (rb.err) { bad('refBearing', rb.err); ok = false; }
-      if (ok && arc.v === null && ch.v === null && dl === null) { msgs.push(`Call ${n}: curve needs one of arc, delta or chord length (with the radius).`); mark('arcLength', true); mark('delta', true); mark('chordLength', true); ok = false; }
+      if (ok && arc.v === null && ch.v === null && dl === null) { msgs.push(`${tag}: curve needs one of arc, delta or chord length (with the radius).`); mark('arcLength', true); mark('delta', true); mark('chordLength', true); ok = false; }
       if (ok) {
         out.push({
           type: 'curve', direction: dir, radius: r.v, arcLength: arc.v, delta: dl, chordLength: ch.v,
@@ -4567,12 +4996,13 @@ function collectPro() {
           chordBearing: refType === 'chord' ? (rb.b || null) : null,
           radialAzimuth: refType === 'radial' ? rb.az : null,
           tangentInAzimuth: refType === 'tangentIn' ? rb.az : null,
-          concaveAz: null, raw: 'curve (entered)',
+          concaveAz: null, raw: 'curve (entered)', entered: true, tangentStated: refType === 'tangent',
         });
       }
     }
   });
-  return { courses: out, msgs };
+  finish();
+  return { courses: main, exceptions, msgs };
 }
 function appendCompare(res) {
   if (!beginnerSummary) return;
@@ -4592,24 +5022,43 @@ function appendCompare(res) {
   box.insertAdjacentHTML('beforeend', `<div style="margin-top:6px">${escHtml(line)}</div>`);
 }
 const proPlotNow = guard(async () => {
-  const { courses, msgs } = collectPro();
+  const { courses, exceptions, msgs } = collectPro();
+  const acresBox = $('#proAcres');
+  if (acresBox.validity && acresBox.validity.badInput) msgs.push('Stated acres could not be read. Use a full stop for decimals, such as 0.46.');
   $('#proMsg').innerHTML = msgs.map((m) => escHtml(m)).join('<br>');
-  if (msgs.length) { toast('Fix the red fields first.'); return; }
-  if (!courses.length) { toast('Add at least one call.'); return; }
+  if (msgs.length || !courses.length) {
+    // Never leave the previous result on screen beside entries that were rejected.
+    $('#plotVerdict').classList.add('hidden');
+    $('#canonicalWrap').classList.add('hidden');
+    $('#plotAuditWrap').classList.add('hidden');
+    plotMetrics([]); renderCourseTable([]); plotNotes([]);
+    $('#plotView').innerHTML = '<p class="empty" style="padding:20px">Not plotted. Fix the entries listed under the calls, then plot again.</p>';
+    lastPlot = null;
+    toast(msgs.length ? 'Fix the red fields first.' : 'Add at least one call.');
+    return;
+  }
   $('#plotLotForm').classList.add('hidden');
   const acres = Number($('#proAcres').value);
-  showTraverse({ courses, notes: ['Enter calls mode: the calls were entered by hand — nothing was read from text.'], refs: {}, statedAcres: acres > 0 ? acres : undefined }, '');
+  const notes = ['Enter calls mode: the calls were entered by hand — nothing was read from text.'];
+  const excList = exceptions.map((ex) => {
+    const end = ex.path.length ? __m_geo.traverse(ex.path).end : { x: 0, y: 0 };
+    if (!ex.path.length) notes.push(`Exception ${ex.index} has no path calls, so it starts at the main Point of Beginning.`);
+    const straight = ex.path.length && ex.path.every((c) => c.type === 'line');
+    return { index: ex.index, courses: ex.courses, start: { x: end.x, y: end.y }, anchored: true, tie: straight ? { label: 'Point of Beginning', legs: ex.path, dx: end.x, dy: end.y } : null };
+  });
+  showTraverse({ courses, exceptions: excList, exception: excList[0] || null, notes, refs: {}, statedAcres: acres > 0 ? acres : undefined }, '');
   appendCompare(lastPlot.res);
 });
 $('#proPlot').addEventListener('click', proPlotNow);
 $('#proAddLine').addEventListener('click', () => addProRow({ type: 'line' }));
 $('#proAddCurve').addEventListener('click', () => addProRow({ type: 'curve', direction: 0 }));
+$('#proAddExc').addEventListener('click', () => addProException());
 $('#proClear').addEventListener('click', () => { $('#proRows').innerHTML = ''; $('#proMsg').textContent = ''; addProRow({ type: 'line' }); });
 $('#toPro').addEventListener('click', () => {
   if (!lastPlot || lastPlot.kind !== 'traverse') return;
-  loadProRows(lastPlot.parsed.courses);
-  const a = lastPlot.parsed.statedAcres; $('#proAcres').value = a || '';
-  $('#proMsg').textContent = '';
+  const loose = loadProRows(lastPlot.parsed.courses, lastPlot.parsed.exceptions);
+  const a = lastPlot.parsed.netStatedAcres || lastPlot.parsed.statedAcres; $('#proAcres').value = a || '';
+  $('#proMsg').textContent = loose.length ? `Exception ${loose.join(', ')}: the text did not tie it to the main tract. Enter its path from the main Point of Beginning before plotting.` : '';
   setMode('pro');
   toast('Calls loaded — check each one against the deed, then press Plot these calls.');
 });
