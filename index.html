@@ -1219,6 +1219,19 @@ td.hint { color: var(--muted); }
 </div>
 
 <script>/* application */
+// Copied or OCR'd text can hold Cyrillic, Greek or full-width letters that look exactly like E, N, S, W.
+const LOOKALIKE = (() => {
+  const from = '\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0425\u0423\u0406\u0405\u0408\u051c\u0430\u0435\u043e\u0440\u0441\u0445\u0443\u0456\u0455\u0458\u051d\u0391\u0392\u0395\u0396\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7\u03bf';
+  const to = 'ABEKMHOPCTXYISJWaeopcxyisjwABEZHIKMNOPTYXo';
+  const map = {};
+  [...from].forEach((c, i) => { map[c] = to[i]; });
+  return map;
+})();
+function latinLetters(text) {
+  return String(text || '').replace(/[\u0370-\u051f]/g, (c) => LOOKALIKE[c] || c)
+    .replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+}
+
 /* ===== js/geo.js ===== */
 const __m_geo = (() => {
   
@@ -1853,7 +1866,7 @@ const TURN_WORDS = [
 /* ------------------------------------------------------------------ helpers */
 
 function clean(text) {
-  return String(text || '')
+  return latinLetters(text)
     .replace(/\u00a0/g, ' ')
     .replace(/[\u2018\u2019\u02bc\u2032\u02b9\u2035]/g, "'")
     .replace(/[\u201c\u201d\u2033\u02ba\u2036]/g, '"')
@@ -1970,7 +1983,7 @@ function backStartIsClean(back, m) {
 function parseBearingAt(text, index, opts = {}) {
   const allowReversed = opts.allowReversed !== false;
   const allowQuadrantOnly = opts.allowQuadrantOnly !== false;
-  const rest = String(text).slice(index, index + 260)
+  const rest = latinLetters(String(text).slice(index, index + 260))
     .replace(/(\d{1,3})-([0-5]?\d)-([0-5]?\d)(?=(?:\.\d+)?\s*["']?\s*[EW])/gi, '$1 $2 $3')
     .replace(/(\d{1,3})-([0-5]?\d(?:\.\d+)?)(?=\s*[']?\s*(?:EAST|WEST|E|W)(?![A-Za-z]))/gi, '$1 $2')
     .replace(/[\u2018\u2019\u02bc\u2032\u02b9\u2035]/g, "'").replace(/[\u201c\u201d\u2033\u02ba\u2036]/g, '"').replace(/[\u00ba\u02da\^]/g, '\u00b0')
@@ -2337,6 +2350,16 @@ function parseCurveAt(text, index) {
     const d2 = parseDistanceAt(clause, chordEnd);
     if (d2 && d2.feet > 0) chordLen = { value: d2.feet, unit: d2.unit, unknownUnit: d2.unknownUnit, at: chordEnd };
   }
+  // "a two degree two minute (2\u00b002') curve": highway and railroad deeds give the degree of curve instead of a radius.
+  let degreeNote = null;
+  if (radius.value === null) {
+    const dg = clause.match(/(\d{1,2})\s*(?:\u00b0|DEG(?:REES?)?\.?)\s*(?:(\d{1,2})\s*(?:'|MIN(?:UTES?)?\.?)\s*)?(?:(\d{1,2})\s*(?:"|SEC(?:ONDS?)?\.?)\s*)?\)?\s*CURVE\b/i);
+    const D = dg ? dmsToDeg(Number(dg[1]), Number(dg[2] || 0), Number(dg[3] || 0)) : 0;
+    if (D > 0 && D <= 60 && (arc.value || chordLen.value || deltaRaw || /\d\s*(?:FEET|FOOT|FT)\b/i.test(clause))) {
+      radius.value = 5729.57795 / D; radius.unit = 'feet';
+      degreeNote = `Radius ${radius.value.toFixed(2)} ft was worked out from the degree of curve (${dg[0].replace(/\)?\s*CURVE$/i, '').trim()}, 100 ft of arc). Old railroad curves use a 100 ft chord instead, which changes it slightly.`;
+    }
+  }
   if (arc.value === null && radius.value) {
     // last resort: a lone "N feet" that is neither the radius nor after the chord bearing
     for (const m of clause.matchAll(new RegExp(String.raw`${NUM}\s*\.?\s*(FEET|FOOT|FT)\b`, 'gi'))) {
@@ -2356,6 +2379,7 @@ function parseCurveAt(text, index) {
     direction: direction || 0,
     concave: concaveM ? concaveM[1].toUpperCase()[0] : null,
     concaveAz,
+     degreeNote,
      radius: radius.value,
      radiusUnit: radius.unit,
      arcLength: arc.value,
@@ -2592,6 +2616,15 @@ function parseCourses(input, opts = {}) {
       continue;
     }
 
+    // State-plane coordinates: "N:13441425.97, E:1493089.63" or "N 13,441,425.97, E 1,493,089.63" are a position, not a call.
+    const coord = text.slice(at, at + 90).match(/^(?:N(?:ORTH(?:ING)?)?|E(?:AST(?:ING)?)?|S(?:OUTH)?|W(?:EST)?)\.?\s*(?:[:=]\s*\d[\d,]*(?:\.\d+)?|\d(?:,?\d){5,}(?:\.\d+)?)(?![\d,.]*\d)(?!\s*(?:FEET|FOOT|FT|VARAS|METERS|CHAINS)\b(?!\s*,?\s*[EN]\b))/i);
+    if (coord) {
+      spans.push({ start: at, end: at + coord[0].length, kind: 'tie', label: 'Coordinate skipped' });
+      prevEnd = Math.max(prevEnd, at + coord[0].length);
+      RE_BEARING_SCAN.lastIndex = Math.max(RE_BEARING_SCAN.lastIndex, at + coord[0].length);
+      continue;
+    }
+
     const b = parseBearingAt(text, at);
     if (b && b.invalid) {
       notes.push(`Invalid bearing "${b.raw}" — ${b.reason || 'degrees must be 0–90 and minutes/seconds must be below 60'}; call NOT plotted.`);
@@ -2604,6 +2637,15 @@ function parseCourses(input, opts = {}) {
     if (b.bearing && (b.bearing.axis || b.quadrantOnly) && !/\bDUE\b/i.test(b.raw)) {
       const postAxis = text.slice(b.end, b.end + 28);
       if (/^\s*(?:LINE|BOUNDARY|SIDE|MARGIN|EDGE|END|CORNER|HALF|QUARTER|QUADRANT|SECTION|SEC\.?|R\/W|RIGHT[\s-]OF[\s-]WAY|OF)\b/i.test(postAxis)) continue;
+      // "the east line of South Bibb Street": part of a street name, not a direction.
+      const name = text.slice(b.end, b.end + 60).match(/^\s+((?:[A-Za-z0-9.'-]+\s+){0,3}?)(?:STREET|ST\.|AVENUE|AVE\b|ROAD|RD\b|DRIVE|DR\.|LANE|BOULEVARD|BLVD|HIGHWAY|HWY|PARKWAY|PIKE|COURT|TERRACE|LOOP|TRAIL|FREEWAY|EXPRESSWAY)/i);
+      if (name && name[1].trim() && !/\b(?:ALONG|WITH|ON|TO|FROM|OF|THE|SAID|AND|BY|IN|AT|A|ACROSS|PARALLEL|OVER|UP|DOWN|FEET|FOOT|FT|LINE|SIDE|\d+(?:\.\d+)?)\b/i.test(name[1])) continue;
+      // A bare compass word must not reach past a full bearing, or past the end of its clause, to borrow a distance.
+      const peek = parseDistanceAt(text, b.end);
+      if (peek) {
+        const between = text.slice(b.end, peek.end);
+        if (/\b(?:N|S|NORTH|SOUTH)\.?\s*\d{1,2}(?:\s*(?:\u00b0|DEG)|[\s-]+\d{1,2}\b)[^;]{0,40}?(?:[^A-Za-z](?:E|W)|EAST|WEST)(?![A-Za-z])/i.test(between) || /;/.test(between)) continue;
+      }
     }
 
     const gap = text.slice(prevEnd, at);
@@ -2659,7 +2701,23 @@ function parseCourses(input, opts = {}) {
   for (const span of curveSpans) {
     courses.push({ type: 'curve', offset: span.start, endOffset: span.end, ...span.curve, distance: span.curve.chordLength || span.curve.arcLength || 0 });
     spans.push({ start: span.start, end: span.end, kind: 'curve', label: 'Plotted curve' });
+    if (span.curve.degreeNote) notes.push(span.curve.degreeNote);
     if (span.curve.unknownUnit) notes.push(`Curve near "${span.curve.raw.slice(0, 80)}" uses an unrecognized unit — verify the curve dimensions.`);
+  }
+
+  // "thence continuing on said last mentioned course twenty (20) feet": same bearing as the call before.
+  for (const m of text.matchAll(/\bTHENCE,?\s+(?:STILL\s+)?CONTINUING\s+(?:ON|ALONG|WITH|IN)\s+(?:THE\s+|SAID\s+)*(?:LAST|SAME)\s+(?:(?:ABOVE\s+|AFORE)?(?:MENTIONED|DESCRIBED|NAMED|SAID)\s+)?(?:COURSE|BEARING|DIRECTION|LINE)\b/gi)) {
+    const end = m.index + m[0].length;
+    if (!inWindow(m.index)) continue;
+    const next = text.slice(end).search(/;|\bTHENCE\b/i);
+    const stop = next >= 0 ? end + next : text.length;
+    if (courses.some((c) => c.offset >= m.index && c.offset < stop) || curveSpans.some((c) => c.start < stop && c.end > m.index)) continue;
+    const prev = courses.filter((c) => c.endOffset <= m.index).sort((a, b) => b.offset - a.offset)[0];
+    const between = prev ? text.slice(prev.endOffset, m.index) : 'THENCE';
+    const dist = parseDistanceAt(text, end);
+    if (!prev || /\bTHENCE\b/i.test(between) || curveSpans.some((c) => c.start >= prev.offset && c.end <= m.index + 2) || !dist || dist.end > stop) continue;
+    courses.push({ type: 'line', offset: m.index, endOffset: dist.end, azimuth: prev.azimuth, bearing: prev.bearing, distance: dist.feet, rawDistance: dist.raw, unit: dist.unit, precision: prev.precision, raw: text.slice(m.index, dist.end).trim() });
+    spans.push({ start: m.index, end: dist.end, kind: 'line', label: 'Plotted line (same course as the call before)' });
   }
 
   courses.sort((a, b) => a.offset - b.offset);
@@ -2691,6 +2749,52 @@ function parseCourses(input, opts = {}) {
           break;
         }
       }
+    }
+  }
+
+  /* --- bare "West along said line" ------------------------------------------
+   * A lone compass word beside a named line is a general direction, not a due bearing. If the calls
+   * close once it takes the line's true direction (length unchanged, within 1.5 degrees), use that and say so. */
+  if (courses.length >= 3 && !opts.isTie) {
+    const trA = traverse(courses);
+    const ex = trA.end.x - trA.start.x, ey = trA.end.y - trA.start.y;
+    if (trA.closureError > CLOSE_TOLERANCE_FT) {
+      const fits = courses.filter((c) => c.type === 'line' && c.bearing && c.bearing.axis && !/\bDUE\b/i.test(text.slice(Math.max(0, c.offset - 5), c.endOffset))
+        && /\b(?:ALONG|WITH|PARALLEL|ON)\b/i.test(text.slice(c.offset, c.endOffset + 90).split(/;/)[0])).map((c) => {
+        const t = c.azimuth * Math.PI / 180;
+        const nx = c.distance * Math.sin(t) - ex, ny = c.distance * Math.cos(t) - ey;
+        const az = normalizeAz(Math.atan2(nx, ny) * 180 / Math.PI);
+        return { c, az, off: Math.abs(((az - c.azimuth + 540) % 360) - 180), dl: Math.abs(Math.hypot(nx, ny) - c.distance) };
+      }).filter((q) => q.off <= 1.5 && q.dl <= CLOSE_TOLERANCE_FT);
+      if (fits.length === 1) {
+        const { c, az } = fits[0];
+        const word = String(c.raw).match(/^[A-Za-z]+/);
+        c.azimuth = az; c.bearing = azimuthToBearing(az);
+        const msg = `Call ${courses.indexOf(c) + 1} says only "${word ? word[0] : 'a compass word'}" along a line, which is a general direction. The calls close when it runs ${__m_geo.bearingText(az)}, so that was used. Confirm it against the deed or plat.`;
+        notes.push(msg); issues.push(msg);
+      }
+    }
+  }
+
+  /* --- frontage and depth with bearings -------------------------------------
+   * "South 68 degrees West 50 feet ..., and extending back of that same width throughout between
+   * parallel lines South 16 degrees 50 minutes East 263.27 feet": two calls plus wording that gives the other two sides. */
+  if (!opts.isTie && courses.length === 2 && courses.every((c) => c.type === 'line')) {
+    const [front, depth] = courses;
+    const mid = text.slice(front.endOffset, depth.offset);
+    const tailTxt = text.slice(depth.endOffset, Math.min(windowEnd, depth.endOffset + 160));
+    const ext = mid.match(/\b(?:EXTEND(?:ING|S)?|RUNNING)\s+BACK\w*\b[\s\S]*$/i);
+    const says = /\bWIDTH\b[\s\S]{0,60}\bTHROUGHOUT\b|\b(?:SAME|EQUAL|THAT)\s+WIDTH\b[\s\S]{0,80}\b(?:PARALLEL|REAR)\b|\bBETWEEN\s+(?:EQUAL\s+AND\s+)?PARALLEL\s+LINES\b/i;
+    const skew = Math.abs(Math.sin((depth.azimuth - front.azimuth) * Math.PI / 180));
+    if (ext && (says.test(ext[0]) || says.test(tailTxt.split(';')[0])) && !/\bTHENCE\b/i.test(mid + tailTxt.split(';')[0]) && skew > 0.17) {
+      const phraseAt = front.endOffset + ext.index;
+      spans.push({ start: phraseAt, end: depth.offset, kind: 'line', label: 'Same width throughout, between parallel lines' });
+      [[front, 'rear line (parallel to the front, from the wording)'], [depth, 'second side line (parallel, from the wording)']].forEach(([c, raw]) => {
+        const az = normalizeAz(c.azimuth + 180);
+        courses.push({ type: 'line', offset: depth.offset, endOffset: depth.endOffset, azimuth: az, bearing: azimuthToBearing(az), distance: c.distance, rawDistance: '', unit: 'feet', precision: c.precision, raw });
+      });
+      const msg = `The deed gives the front (${front.distance.toFixed(2)} ft) and one side (${depth.distance.toFixed(2)} ft), then says the lot runs back at the same width between parallel lines. The other two sides were drawn from that wording, with the rear parallel to the front, so closing proves nothing here.`;
+      notes.push(msg); issues.push(msg);
     }
   }
 
@@ -2736,6 +2840,25 @@ function parseCourses(input, opts = {}) {
     // the same length repeated in other units or as measured: "(100.00 feet)", "(deed) 100.02 feet (measured)"
     out = out.replace(/\(\s*(?:DEED|D|RECORD(?:ED)?|R|PLAT|P|CALLED|CALC(?:ULATED)?|C|MEASURED|M)\.?\s*\)\s*,?\s*\d[\d,]*(?:\.\d+)?\s*(?:FEET|FOOT|FT|')\.?\s*\(\s*(?:DEED|D|RECORD(?:ED)?|R|PLAT|P|CALLED|CALC(?:ULATED)?|C|MEASURED|M)\.?\s*\)/gi, (q) => ' '.repeat(q.length));
     if (lineSpan(gStart, 'end')) out = out.replace(/^\s*\(\s*\d[\d,]*(?:\.\d+)?\s*(?:FEET|FOOT|FT|METERS?|METRES?|M|CHAINS?|RODS?|VARAS?)\.?\s*\)/i, (q) => ' '.repeat(q.length));
+    const blank = (q) => q.replace(/[^\s;]/g, ' ');
+    // widths and offsets that describe a road or monument: "a 60 foot roadway", "a pipe set 15 ft. of the centerline"
+    out = out.replace(/\b\d+(?:\.\d+)?[\s-]*(?:FOOT|FEET|FT)\.?[\s-]+(?:WIDE\s+)?(?:PRIVATE\s+|PUBLIC\s+|COUNTY\s+)?(?:ROAD\w*|STREET|ALLEY\w*|LANE|EASEMENT|RIGHT[\s-]+OF[\s-]+WAY|PASSWAY|DRIVE\w*|AVENUE)\b/gi, blank)
+      .replace(/\bSET\s+\d+(?:\.\d+)?\s*(?:FEET|FOOT|FT)\.?\s+(?:(?:NORTH|SOUTH|EAST|WEST)\w*\s+)?(?:OF|FROM)\s+THE\s+CENTER\s*(?:LINE)?\b/gi, blank);
+    // "giving a total distance of 287.89 ft.": harmless only if it really is the sum of the calls just plotted
+    out = out.replace(/\b(?:GIVING|MAKING|FOR)\s+A\s+TOTAL\s+DISTANCE\s+OF\s+(\d[\d,]*(?:\.\d+)?)\s*(?:FEET|FOOT|FT)\b\.?/gi, (q, v) => {
+      let sum = 0;
+      const done = courses.filter((c) => c.type === 'line' && c.endOffset <= gStart + 1).reverse();
+      for (let i = 0; i < Math.min(4, done.length); i++) { sum += done[i].distance; if (Math.abs(sum - num(v)) <= 0.02) return blank(q); }
+      return q;
+    });
+    // remarks after the figure has returned to its beginning: "Being the northerly portion of Lot 16", "together with the right to use ..."
+    if (gEnd >= windowEnd) {
+      const back = out.match(/\b(?:(?:POINT|PLACE)\s+OF\s+BEGINNING|(?:TO|AND)\s+THE\s+BEGINNING)\b/i);
+      if (back) {
+        const at = back.index + back[0].length, rem = out.slice(at);
+        if (!/\b(?:THENCE|EXCEPT\w*|LESS|SAV(?:E|ING)|EXCLUD\w*|RESERV\w*)\b|\b(?:NORTH|SOUTH|[NS])\.?\s*\d/i.test(rem.replace(/\bMORE\s+OR\s+LESS\b/gi, ''))) out = out.slice(0, at) + blank(rem);
+      }
+    }
     const th = [...out.matchAll(/\bTHENCE\b/gi)].map((q) => q.index);
     const semi = out.indexOf(';');
     const headEnd = Math.min(th.length ? th[0] : out.length, semi >= 0 ? semi : out.length);
@@ -2783,6 +2906,18 @@ function parseCourses(input, opts = {}) {
     notes.push(`${unconsumed.length} clause${unconsumed.length > 1 ? 's' : ''} inside the description contained numbers or boundary keywords but were NOT plotted — review the Source audit below.`);
   }
 
+  // A THENCE that produced nothing at all: "thence along the westerly line of said Lot 30;" has no length to plot.
+  if (!opts.isTie && courses.length) {
+    const marks = [...text.slice(windowStart, windowEnd).matchAll(/\bTHENCE\b/gi)].map((q) => windowStart + q.index);
+    marks.forEach((at, i) => {
+      const stop = i + 1 < marks.length ? marks[i + 1] : windowEnd;
+      if (courses.some((c) => c.offset < stop && c.endOffset > at) || spans.some((q) => q.kind !== 'unconsumed' && q.start < stop && q.end > at)) return;
+      const said = text.slice(at, stop).split(';')[0].replace(/\s+/g, ' ').trim().replace(/[,.]$/, '');
+      if (said.length < 12 || /^THENCE,?\s+(?:RUNNING\s+)?(?:BY\s+AZIMUTHS|(?:ALONG|WITH|BY)?[^,]{0,80}\b(?:FOLLOWING|COURSES\s+AND\s+DISTANCES)\b)/i.test(said) || /^THENCE,?\s+(?:LEAVING|DEPARTING)\b[^,]*$/i.test(said)) return;
+      issues.push(`This call has no bearing and length that can be plotted, so it was left out: "${said.slice(0, 110)}${said.length > 110 ? '\u2026' : ''}".`);
+    });
+  }
+
   // Commencing tie: the simple line calls that walk from a named corner to the POINT OF BEGINNING.
   let tie = null;
   if (commIdx >= 0 && windowStart > commIdx) {
@@ -2799,10 +2934,28 @@ function parseCourses(input, opts = {}) {
     }
   }
 
+  // "BEGINNING at a point which is South 89°56' West 876.7 feet and North 33 feet from the Southeast corner of Section 25":
+  // not drawn, but it lets an exception that starts from the same corner be placed.
+  let openTie = null;
+  if (!tie && !opts.isTie && beginAt0 >= 0) {
+    const om = text.slice(beginAt0, beginAt0 + 420).match(/^(?:BEGINNING|BEGIN)\s+AT\s+([^;(]*?)\s+(?:OF|FROM)\s+(?:THE\s+)?((?:NORTH|SOUTH)?(?:EAST|WEST|NORTH|SOUTH)?(?:\s+(?:QUARTER|1\/4))?\s*(?:ERLY\s+)?CORNER\s+OF\s+[^,;(]{3,120})/i);
+    if (om && !/\bTHENCE\b/i.test(om[0]) && /\d/.test(om[1])) {
+      const seg = `BEGINNING; thence ${om[1].replace(/^.*?(?=\b(?:NORTH|SOUTH|EAST|WEST|[NSEW])\b\.?\s*\d)/i, '').replace(/\s+AND\s+/gi, '; thence ')};`;
+      const legs = parseCourses(seg, { isTie: true, isException: true }).courses || [];
+      const nums = (om[1].match(/\d[\d,]*(?:\.\d+)?\s*(?:FEET|FOOT|FT|CHAINS?|RODS?|')(?![A-Za-z])(?!\s*\d*\s*"?\s*(?:EAST|WEST|E|W)\b)/gi) || []).length;
+      if (legs.length && legs.length === nums && legs.every((c) => c.type === 'line')) {
+        let dx = 0, dy = 0;
+        legs.forEach((c) => { dx += c.distance * Math.sin(c.azimuth * Math.PI / 180); dy += c.distance * Math.cos(c.azimuth * Math.PI / 180); });
+        openTie = { label: om[2].trim(), legs, dx, dy };
+      }
+    }
+  }
+  const cornerKey = (v) => String(v || '').toUpperCase().replace(/\b(?:SAID|THE|OF|AFORESAID)\b/g, ' ').replace(/[^A-Z0-9/]+/g, ' ').trim();
+
   const mainUpper = text.slice(windowStart, windowEnd).toUpperCase();
-  const acreMatch = mainUpper.match(/(?:CONTAINING|CONTAINS|BEING)[^.]{0,40}?(\d[\d,]*(?:\.\d+)?)\s*ACRES?/i)
-    || mainUpper.match(/(\d[\d,]*(?:\.\d+)?)\s*ACRES?\s*(?:,?\s*MORE\s+OR\s+LESS)?/i)
-    || upper.match(/(?:CONTAINING|CONTAINS|BEING)[^.]{0,40}?(\d[\d,]*(?:\.\d+)?)\s*ACRES?/i);
+  const acreMatch = mainUpper.match(/(?:CONTAINING|CONTAINS|BEING)[^.]{0,40}?(\d[\d,]*(?:\.\d+)?)\s*(?:(?:GROSS|NET|TOTAL)\s+)?ACRES?/i)
+    || mainUpper.match(/(\d[\d,]*(?:\.\d+)?)\s*(?:(?:GROSS|NET|TOTAL)\s+)?ACRES?\s*(?:,?\s*MORE\s+OR\s+LESS)?/i)
+    || upper.match(/(?:CONTAINING|CONTAINS|BEING)[^.]{0,40}?(\d[\d,]*(?:\.\d+)?)\s*(?:(?:GROSS|NET|TOTAL)\s+)?ACRES?/i);
   const statedAcres = acreMatch ? num(acreMatch[1]) : null;
 
   const exceptions = [];
@@ -2837,9 +2990,31 @@ function parseCourses(input, opts = {}) {
               || /\b(?:POINT\s+OF\s+BEGINNING|P\.?\s*O\.?\s*B\.?)\b/i.test(lbl)) {
             start = { x: excParsed.tie.dx, y: excParsed.tie.dy };
             anchored = true;
-          } else if (tie && tie.label && lbl.toLowerCase() === tie.label.toLowerCase()) {
-            start = { x: excParsed.tie.dx - tie.dx, y: excParsed.tie.dy - tie.dy };
-            anchored = true;
+          } else {
+            const base = tie || openTie;
+            if (base && cornerKey(lbl) && cornerKey(lbl) === cornerKey(base.label)) {
+              // Two surveys can give the same section line slightly different bearings. When both walks leave the
+              // corner along what is plainly one line, turn the exception to match the main tract.
+              const a0 = base.legs[0], b0 = excParsed.tie.legs[0];
+              let turn = ((a0.azimuth - b0.azimuth + 540) % 360) - 180;
+              if (!(Math.abs(turn) > 0.02 && Math.abs(turn) < 1.5 && a0.distance > 100 && b0.distance > 100)) turn = 0;
+              const tr = turn * Math.PI / 180;
+              const ex = excParsed.tie.dx * Math.cos(tr) + excParsed.tie.dy * Math.sin(tr);
+              const ey = excParsed.tie.dy * Math.cos(tr) - excParsed.tie.dx * Math.sin(tr);
+              start = { x: ex - base.dx, y: ey - base.dy };
+              anchored = true;
+              if (turn) {
+                excParsed.courses.forEach((c) => {
+                  ['azimuth', 'chordAzimuth', 'radialAzimuth', 'tangentInAzimuth', 'concaveAz'].forEach((k) => { if (c[k] != null) c[k] = normalizeAz(c[k] + turn); });
+                  if (c.type === 'line') c.bearing = azimuthToBearing(c.azimuth);
+                });
+                const d = Math.abs(turn), dm = Math.floor(d * 60), ds = Math.round((d * 60 - dm) * 60);
+                const msg = `Exception ${idx + 1} was turned ${dm}'${String(ds).padStart(2, '0')}" to match the main tract, because the two descriptions give different bearings for the line leaving the ${base.label}. Confirm its position.`;
+                notes.push(msg); issues.push(msg);
+              }
+              if (turn || !tie) excParsed.tie = null;
+              notes.push(`Exception ${idx + 1} was placed from the corner both descriptions share (${base.label}).`);
+            }
           }
         } else if (/\b(?:BEGINNING\s+AT\s+(?:THE\s+)?(?:ABOVE[-\s]?DESCRIBED|SAID|MAIN)\s+(?:POINT\s+OF\s+BEGINNING|P\.?\s*O\.?\s*B\.?))\b/i.test(excHead)) {
           start = { x: 0, y: 0 };
@@ -2946,7 +3121,7 @@ function extractReferences(text) {
     plat: g(/\b(?:PLAT|CABINET|SLIDE|SHEET)\b[^,;.]{0,60}/i),
     volumePage: g(/\bVOL(?:UME)?\.?\s*\d+[,\s]*\s*(?:PAGE|PG\.?|P\.)\s*\d+/i),
     docNumber: g(/\b(?:DOC(?:UMENT)?\.?\s*(?:NO\.?|#)|CLERK'?S\s+FILE\s*(?:NO\.?|#)?|CFN|INSTRUMENT\s+NO\.?|FILE\s+NO\.?)\s*[:\-]?\s*[\d\-]+/i),
-    acreage: g(/\b\d[\d,]*(?:\.\d+)?\s*ACRES?\b/i),
+    acreage: g(/\b\d[\d,]*(?:\.\d+)?\s*(?:(?:GROSS|NET|TOTAL)\s+)?ACRES?\b/i),
   };
 }
 
@@ -2981,7 +3156,7 @@ function detectKind(text) {
   const hasDeg = /\d\s*(?:°|º|DEG(?:REES?)?\b)/.test(t)
     || /\b[NS]\s*\d{1,2}\s*[ °º]\s*\d{1,2}\s*['’]?\s*(?:\d{1,2}\s*["”]?\s*)?[EW]\b/.test(t)
     || /\b[NS]\s*\d{1,2}(?:\.\d+)?\s*[EW]\s+\d/.test(t);
-  const cardinalCalls = (t.match(new RegExp(`\\b(?:NORTH|SOUTH|EAST|WEST)\\s+[\\d,.]+\\s*(?:${allUnits})\\b`, 'g')) || []).length;
+  const cardinalCalls = (t.match(new RegExp(`\\b(?:NORTH|SOUTH|EAST|WEST)\\s+[\\d,.]+\\s*(?:${allUnits})\\b(?!\\.?\\s+OF\\b)`, 'g')) || []).length;
   const hasCalls = hasUnit && (hasThence || hasDeg || cardinalCalls >= 3);
   const hasSectional = /\b(?:N|S|E|W|NORTH|SOUTH|EAST|WEST|NE|NW|SE|SW)\b\s*(?:1\/[248]|HALF|QUARTER)/.test(t)
     || /\b(?:ALL\s+(?:OF\s+)?(?:THE\s+)?SEC(?:TION)?\.?|(?:OF|IN)\s+SEC(?:TION)?\.?|SEC(?:TION)?\.?\s*\d+|SURVEY)\b/.test(t)
@@ -3024,7 +3199,7 @@ const NUM_WORDS = {
 };
 
 function clean(text) {
-  return String(text || '')
+  return latinLetters(text)
     .replace(/\u00a0/g, ' ')
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/\s+/g, ' ');
@@ -3060,7 +3235,8 @@ function normDir(dir) {
 const TOKEN_RE = new RegExp([
   // 1. dimensional strip: "North 100 feet", "E 250.0 ft.", "South 5 varas".
   //    A unit is REQUIRED, otherwise "North 1/2" would read as a 1 foot strip.
-  `(?<strip>\\b(?<sdir>NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST|NE|NW|SE|SW|N|S|E|W)\\.?\\s+(?<sval>\\d[\\d,]*(?:\\.\\d+)?)\\s*(?<sunit>FEET|FOOT|FT|VARAS?|VRS)\\.?)`,
+  //    Also "North 100'", "West 10 rods", "East 40 acres", "North one hundred (100) feet"; never "Range 65 West 160 acres".
+  `(?<strip>(?<!\\b(?:(?:RANGE|TOWNSHIP)\\s+[\\w-]+|(?:TWP|RGE|T|R)\\.?\\s*\\d+)(?:\\s*\\(\\d+\\))?\\s*)\\b(?<sdir>NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST|NE|NW|SE|SW|N|S|E|W)\\.?\\s+(?:(?:(?!(?:HALF|QUARTER|OF|SECTION|LOTS?)\\b)[A-Z-]+\\s+){1,5}\\(\\s*)?(?<sval>\\d[\\d,]*(?:\\.\\d+)?)\\s*\\)?\\s*(?<sunit>(?:FEET|FOOT|FT|VARAS?|VRS|RODS?|CHAINS?|ACRES?|AC)\\b|['\u2019\u2032])\\.?)`,
   // 2. direction + fraction/quadrant word: "N 1/2", "NE 1/4", "North half", "South Quarter"
   `(?:(?:\\b|(?<=\\d))(?<qdir>NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST|NE|NW|SE|SW|N|S|E|W)\\.?\\s*(?:(?<qfrac>HALF|QUARTER|EIGHTH|SIXTEENTH|THIRTY[\\s-]?SECOND|ONE[\\s-]?(?:HALF|QUARTER|EIGHTH)|${FRAC_TOKEN})|\\/\\s*(?<qden>2|4|8|16|32|64)(?!\\d)))`,
   // 3. quadrant with no explicit fraction: "NE".
@@ -3080,8 +3256,11 @@ function tokenizeDivisions(text) {
   const rx = new RegExp(TOKEN_RE.source, 'gi');
   while ((m = rx.exec(t)) !== null) {
     if (m.groups.strip !== undefined) {
-      const conv = toFeet(Number(String(m.groups.sval).replace(/,/g, '')), m.groups.sunit || 'feet');
+      const inAcres = /^AC/i.test(m.groups.sunit);
+      const sNum = Number(String(m.groups.sval).replace(/,/g, ''));
+      const conv = inAcres ? { feet: 0, unit: 'acres' } : toFeet(sNum, /^['\u2019\u2032]$/.test(m.groups.sunit) ? 'feet' : m.groups.sunit);
       out.push({
+        acres: inAcres ? sNum : null,
         type: 'strip',
         dir: normDir(m.groups.sdir),
         value: conv.feet,
@@ -3113,7 +3292,8 @@ function applyStep(rect, step, notes = []) {
   const h = r.y1 - r.y0;
 
   if (step.type === 'strip') {
-    const v = step.value;
+    // "the West 40 acres": the strip along that side that holds 40 acres
+    const v = step.acres ? (step.acres * SQFT_PER_ACRE) / (/^[NS]$/.test(step.dir) ? w : h) : step.value;
     if (!step.dir || !(v > 0)) return r;
     if (['NE', 'NW', 'SE', 'SW'].includes(step.dir)) {
       notes.push(`"${step.raw}" is a diagonal dimensional strip; it was not forced into a rectangle because the survey must define its boundary.`);
@@ -3211,7 +3391,7 @@ function rectsUnionAreaSqFt(rects) {
  * Returns [{ text, excepted }]
  */
 function splitParts(text) {
-  const t = clean(text);
+  const t = clean(text).replace(/\bMORE\s+OR\s+LESS,?\s+(?=OF\s+(?:THE|SAID)\b)/gi, '');
   // Segment the description at exception / addition markers. "more or less" is not an exception.
   const markRe = /\b(LESS\s+AND\s+EXCEPT(?:ING)?|SAVE\s+AND\s+EXCEPT(?:ING)?|EXCEPTING|EXCEPT|EXCLUDING|(?<!\bOR\s)LESS|SAVE|TOGETHER\s+WITH)\b/gi;
   const segs = [];
@@ -3227,10 +3407,22 @@ function splitParts(text) {
   const startsPart = String.raw`(?:AND\s+)?(?:THE\s+)?(?:(?:NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST|ALL)\b|(?:NE|NW|SE|SW|N|S|E|W)(?=\b|\d|\/|¼|½)|1\/)`;
   const cutRe = new RegExp(String.raw`\bAND\b|&|;|,(?=\s*${startsPart})`, 'i');
   const parts = [];
+  // An exception ends where a new sentence describes another tract, or where a section not described
+  // so far is named: "... EXCEPT the West 660 feet of said Section. The Southwest Quarter of Section 10."
+  const sentRe = new RegExp(String.raw`(?<!\b(?:SEC|TWP|RGE|NO|[A-Z]))\.(?=\s+${startsPart})`, 'i');
+  const described = new Set();
   segs.forEach((sg) => {
     const body = sg.text.split(/\bCONTAINING\b|\bMORE\s+OR\s+LESS\b/i)[0];
-    body.split(cutRe).map((x) => x.replace(/^[\s,]+|[\s,]+$/g, '')).filter(Boolean)
-      .forEach((x) => parts.push({ text: x, excepted: sg.excepted }));
+    let excepted = sg.excepted;
+    body.split(sentRe).forEach((sent, k) => {
+      if (excepted && k > 0 && extractPartSection(sent)) excepted = false;
+      sent.split(cutRe).map((x) => x.replace(/^[\s,.]+|[\s,]+$/g, '')).filter(Boolean).forEach((x) => {
+        const sec = extractPartSection(x);
+        if (excepted && sec && described.size && !described.has(sec)) excepted = false;
+        if (!excepted && sec) described.add(sec);
+        parts.push({ text: x, excepted });
+      });
+    });
   });
   // Drop fragments with no division language at all (e.g. "BLOCK 3, T2N R5E").
   return parts.filter((p) => tokenizeDivisions(p.text).length > 0 || p.excepted);
@@ -3265,7 +3457,14 @@ function extractPartSection(txt) {
  * opts.sectionWidth   east-west size (defaults to sectionLength)
  */
 function parseAliquot(input, opts = {}) {
-  const text = clean(input);
+  // a blank line ends a sentence
+  const text = clean(String(input || '').replace(/[.,;]?[ \t]*\r?\n[ \t]*\r?\n\s*/g, (q) => (/^[,;]/.test(q) ? q[0] : '.') + ' '))
+    // names whose "and" / "&" must not split the legal: G&SRB&M, Gila and Salt River Base and Meridian, County of X and State of Y
+    .replace(/\bG\.?\s*(?:&|AND)\s*S\.?\s*R\.?\s*(?:B\.?\s*(?:&|AND)\s*)?M\b\.?/gi, 'Gila-Salt River Meridian')
+    .replace(/\bGILA\s*(?:&|AND)\s*SALT\b/gi, 'Gila-Salt')
+    .replace(/\bBASE(\s+LINE)?\s*(?:&|AND)\s*(?=(?:PRINCIPAL\s+)?MERIDIAN\b)/gi, 'Base$1 ')
+    .replace(/\bB\.?\s*&\s*M\b\.?/g, 'Meridian')
+    .replace(/,?\s*\bAND\s+(?=(?:THE\s+)?STATE\s+OF\b)/gi, ', ');
   const W = opts.sectionWidth || opts.sectionLength || DEFAULT_SECTION_FT;
   const H = opts.sectionLength || DEFAULT_SECTION_FT;
   const notes = [];
@@ -3277,12 +3476,15 @@ function parseAliquot(input, opts = {}) {
   const parts = [];
   let sawAnyStep = false;
   let unplottedExceptions = 0;
+  const issues = []; // shown in the verdict, which then can't be green
 
   for (const rp of rawParts) {
     const steps = tokenizeDivisions(rp.text);
     if (!steps.length) {
       if (rp.excepted) {
         unplottedExceptions++;
+        const rights = /\b(?:OIL|GAS|MINERALS?|COAL|ORES?|ROYALT\w*|EASEMENTS?|RESERVATIONS?|RESTRICTIONS?|COVENANTS?|WATER|TAXES)\b/i.test(rp.text) || /\b(?:RESERVATIONS?|MINERALS?|OIL|GAS)\b/i.test(text.slice(text.indexOf(rp.text), text.indexOf(rp.text) + rp.text.length + 60));
+        if (!rights && /[A-Z]{3}/i.test(rp.text) && !/\bLOTS?\s*\w*\s*\(?\d/i.test(rp.text)) issues.push(`Exception NOT subtracted: "${rp.text.slice(0, 90)}". The area shown still includes it.`);
         notes.push(`Exception "${rp.text.slice(0, 100)}" has no mappable aliquot or dimensional boundary and was not subtracted.`);
       }
       continue;
@@ -3291,8 +3493,26 @@ function parseAliquot(input, opts = {}) {
     // East 1/2 OF the NE 1/4 OF Section 5" means start with the NE 1/4 and work
     // outward, so the steps are applied in reverse reading order.
     let rect = { x0: 0, y0: 0, x1: W, y1: H };
-    const grossList = parts.filter((q) => !q.excepted);
-    if (rp.excepted && grossList.length && /\bTHEREOF\b|\bOF\s+SAID\s+(?:LAND|TRACT|PARCEL)\b/i.test(rp.text)) {
+    // the land the exception comes out of: the parts just before it, back to a different section
+    const grossList = [];
+    for (let i = parts.length - 1, sec = null; i >= 0; i--) {
+      const q = parts[i];
+      if (q.excepted) { if (grossList.length) break; continue; }
+      if (q._rawSection && sec && q._rawSection !== sec) break;
+      sec = sec || q._rawSection;
+      grossList.unshift(q);
+    }
+    const homeSection = (grossList.find((q) => q._rawSection) || {})._rawSection || null;
+    const stripOnly = steps.every((q) => q.type === 'strip'); // "less the West 40 acres"
+    // "the North 540 feet of the East 800 feet of said Section" may be loose wording for the quarter just described
+    let missesLand = false;
+    if (rp.excepted && stripOnly && grossList.length && /\bOF\s+(?:THE\s+|SAID\s+)?SEC/i.test(rp.text)) {
+      let lit = { x0: 0, y0: 0, x1: W, y1: H };
+      [...steps].reverse().forEach((q) => { lit = applyStep(lit, q, []); });
+      missesLand = !grossList.some((q) => Math.min(q.rect.x1, lit.x1) - Math.max(q.rect.x0, lit.x0) > 0.01 && Math.min(q.rect.y1, lit.y1) - Math.max(q.rect.y0, lit.y0) > 0.01);
+      if (missesLand) issues.push(`"${steps.map((q) => q.raw.toLowerCase()).join(' of the ')} of said section" falls outside the land described if measured from the whole section, so it was measured from ${grossList.map((q) => q.label).join(' and ')} instead. Confirm that is what the deed means.`);
+    }
+    if (rp.excepted && grossList.length && (stripOnly && (!/\bOF\s+(?:THE\s+|SAID\s+)?SEC/i.test(rp.text) || missesLand) || /\bTHEREOF\b|\bOF\s+SAID\s+(?:LAND|TRACT|PARCEL)\b/i.test(rp.text))) {
       // Distinguish "EXCEPT the S 1/2 thereof" (relative to gross tract) from
       // "EXCEPT the S 1/2 of the NW 1/4 thereof" (where "thereof" refers to the Section).
       const outer = steps[steps.length - 1];
@@ -3311,11 +3531,14 @@ function parseAliquot(input, opts = {}) {
     }
     [...steps].reverse().forEach((s) => { rect = applyStep(rect, s, notes); });
     sawAnyStep = true;
+    if (rp.excepted && /\b(?:THAT\s+(?:PART|PORTION)|(?:PART|PORTION)S?\s+(?:OF|THEREOF))\b/i.test(rp.text)) {
+      issues.push(`The exception covers only part of "${steps.map((q) => q.raw).join(' of the ')}", but its boundary can't be drawn from the words, so all of it was subtracted.`);
+    }
     const acreage = ((rect.x1 - rect.x0) * (rect.y1 - rect.y0)) / SQFT_PER_ACRE;
     parts.push({
       text: rp.text,
       excepted: rp.excepted,
-      _rawSection: extractPartSection(rp.text),
+      _rawSection: extractPartSection(rp.text) || (rp.excepted ? homeSection : null),
       steps,
       rect,
       polygon: rectToPolygon(rect),
@@ -3408,10 +3631,23 @@ function parseAliquot(input, opts = {}) {
   if (parts.length && !refs.section && !refs.lot && !refs.block) {
     notes.push('No SECTION / LOT / BLOCK / SURVEY reference was found. The diagram is drawn on a nominal section grid only.');
   }
+  // Government lots: size is on the BLM/GLO plat, so name them and keep them out of the area openly.
+  const lotRx = /\bLOTS?\s+(?:[A-Z-]+\s*\(\s*)?\d+\)?(?:\s*(?:,\s*AND|,|AND|&|THROUGH|THRU|TO|-)\s*(?:LOTS?\s+)?(?:[A-Z-]+\s*\(\s*)?\d+\)?(?!\s*\/|\s*(?:FEET|FOOT|FT|RODS?|CHAINS?|ACRES?)\b|\d))*/gi;
+  const govLots = refs.section && !/\bBLOCK\b|\bSUBDIVISION\b/i.test(text) ? [...text.matchAll(lotRx)].map((q) => ({
+    name: q[0].replace(/[A-Z-]+\s*\(\s*(\d+)\s*\)/gi, '$1').replace(/\s+/g, ' ').trim(),
+    excepted: /\b(?:EXCEPT\w*|EXCLUDING|LESS|SAVE)\b[^;]*$/i.test(text.slice(0, q.index).replace(/\bMORE\s+OR\s+LESS\b/gi, '')),
+  })) : [];
+  govLots.forEach((q) => issues.push(q.excepted
+    ? `${q.name} should be excepted, but government lot sizes are only on the BLM/GLO plat, so nothing was subtracted for ${/^LOTS/i.test(q.name) ? 'them' : 'it'}.`
+    : `${q.name} ${/^LOTS/i.test(q.name) ? 'are' : 'is'} NOT included in the drawing or the area. Government lot sizes are only on the BLM/GLO plat, so add ${/^LOTS/i.test(q.name) ? 'their' : 'its'} acreage yourself.`));
+  // "less the West 40 acres" is a strip, not the stated acreage of the deed
+  if (refs.acreage && parts.some((q) => q.steps.some((k) => k.acres && k.acres === parseFloat(String(refs.acreage).replace(/,/g, ''))))
+      && !/\bCONTAIN\w*\b/i.test(text)) refs.acreage = null;
   if (refs.section && /\bLOTS?\s*\d+/i.test(text)) {
     notes.push('PLSS Government Lots (e.g. Lot 1, Lot 2) have irregular patent acreages and are not plotted on the nominal aliquot grid — verify against the GLO/BLM plat.');
   }
   if (/\b(?:THAT\s+PART|PORTION|PART\s+OF)\b[\s\S]{0,80}\b(?:LYING|NORTH\s+OF|SOUTH\s+OF|EAST\s+OF|WEST\s+OF|BOUNDED\s+BY)\b|\bLYING\s+(?:NORTH|SOUTH|EAST|WEST)\s+OF\b/i.test(text)) {
+    issues.push('Only part of this land is described (such as "lying North of..." a road or river). The whole piece is drawn, so the real area is smaller.');
     notes.push('Description includes a partial qualifier (e.g. "lying South of..."); the full parent aliquot is shown — actual boundary depends on the referenced feature.');
   }
   if (parts.some((p) => p.steps.some((s) => s.type === 'strip'))) {
@@ -3426,6 +3662,8 @@ function parseAliquot(input, opts = {}) {
   notes.push(`Nominal section assumed ${W.toFixed(0)} ft x ${H.toFixed(0)} ft (${((W * H) / SQFT_PER_ACRE).toFixed(2)} acres). Actual section corners govern; adjust the section size above to match the survey.`);
 
   return {
+    issues,
+    govLots,
     kind: parts.length ? 'aliquot' : (refs.lot || refs.block ? 'lot' : 'unknown'),
     parts,
     sections,
@@ -3686,6 +3924,7 @@ function plotTraverse({ courses, statedAcres = null, title = 'Tract', opts = {},
     const excClosed = excTr.closureError <= CLOSE_TOLERANCE_FT && excVerts.length > 2;
     const excArea = excClosed ? exactAreaSqFt(excTr) / SQFT_PER_ACRE : null;
     let cutApplied = false;
+    let overhang = 0;
     if (!ex.anchored) {
       tr.notes.push(`${tag} could not be anchored to the main tract POB — not subtracted.`);
     } else if (!excClosed) {
@@ -3694,13 +3933,19 @@ function plotTraverse({ courses, statedAcres = null, title = 'Tract', opts = {},
       // Area of the exception that falls outside the tract; a rounding sliver along a shared line is allowed.
       const outsideSqFt = unionAreaSqFt([dense, excTr.dense]) - areaSqFt(dense);
       const inside = outsideSqFt <= Math.max(0.5, CLOSE_TOLERANCE_FT * excTr.perimeter);
-      if (inside) {
+      const excSq = areaSqFt(excTr.dense);
+      if (!inside && outsideSqFt < excSq * 0.25) {
+        // It overhangs a little (record distances rarely match exactly): only the part inside can come out of the tract.
+        cutApplied = true;
+        overhang = outsideSqFt;
+        tr.warnings.push(`${tag} runs past the main boundary by about ${Math.round(outsideSqFt)} ft\u00b2 of its ${Math.round(excSq)} ft\u00b2. Only the part inside the tract was subtracted.`);
+      } else if (inside) {
         cutApplied = true;
       } else {
         tr.notes.push(`${tag} lies at least partly outside the main tract boundary — not subtracted.`);
       }
     }
-    excList.push({ tr: excTr, verts: excVerts, closed: excClosed, areaAcres: excArea, cutApplied, anchored: !!ex.anchored, tie: ex.tie || null, index: ex.index || (idx + 1) });
+    excList.push({ tr: excTr, verts: excVerts, closed: excClosed, areaAcres: excArea, overhang, cutApplied, anchored: !!ex.anchored, tie: ex.tie || null, index: ex.index || (idx + 1) });
   });
 
   const tiePts = [];
@@ -3726,7 +3971,8 @@ function plotTraverse({ courses, statedAcres = null, title = 'Tract', opts = {},
   // traverse has no defensible area.
   const grossArea = closed ? exactAreaSqFt(tr) / SQFT_PER_ACRE : null;
   const cutList = excList.filter((e) => e.cutApplied && e.areaAcres != null);
-  const excSum = cutList.reduce((s, e) => s + e.areaAcres, 0);
+  const hang = cutList.some((e) => e.overhang > 0);
+  const excSum = cutList.reduce((s, e) => s + e.areaAcres - e.overhang / SQFT_PER_ACRE, 0);
   let excOverlap = 0;
   if (cutList.length > 1) {
     const rings = cutList.map((e) => e.tr.dense);
@@ -3752,7 +3998,7 @@ function plotTraverse({ courses, statedAcres = null, title = 'Tract', opts = {},
   if (cutList.length) {
     const ringPath = (pts) => 'M ' + pts.map((p) => `${round(p.x, 2)} ${round(-p.y, 2)}`).join(' L ') + ' Z';
     const holePaths = cutList.map((e) => ringPath(e.tr.dense)).join(' ');
-    if (excOverlap) {
+    if (excOverlap || hang) {
       // even-odd would refill the shared part, so overlapping holes are masked out instead
       out.push(`<mask id="excCut" maskUnits="userSpaceOnUse" x="${round(vx0, 2)}" y="${round(vy0, 2)}" width="${round(W, 2)}" height="${round(H, 2)}"><rect x="${round(vx0, 2)}" y="${round(vy0, 2)}" width="${round(W, 2)}" height="${round(H, 2)}" fill="#fff"/>${cutList.map((e) => `<path d="${ringPath(e.tr.dense)}" fill="#000"/>`).join('')}</mask>`);
       out.push(`<path d="${ringPath(dense)}" fill="${COLORS.fill}" mask="url(#excCut)"/>`);
@@ -4771,6 +5017,18 @@ function renderSectionVerdict(aliq) {
     tone = 'warn';
     head = `⚠ NO STATED ACREAGE to check against — computed ${net.toFixed(2)} ac. Verify each part below against the deed.`;
   }
+  const issues = aliq.issues || [];
+  const lotsIn = (aliq.govLots || []).filter((q) => !q.excepted);
+  if (stated && lotsIn.length && stated > net) {
+    tone = 'warn';
+    head = `⚠ PARTLY READ — computed ${net.toFixed(2)} ac without ${lotsIn.map((q) => q.name).join(' and ')}. The stated ${stated} ac leaves ${(stated - net).toFixed(2)} ac for the lots; compare that with the BLM/GLO plat.`;
+  } else if (!stated && lotsIn.length) {
+    head = `⚠ PARTLY READ — computed ${net.toFixed(2)} ac without ${lotsIn.map((q) => q.name).join(' and ')}. No stated acreage to check against.`;
+  } else if (tone === 'good' && issues.length) {
+    tone = 'warn';
+    head = `⚠ ACREAGE AGREES, BUT NEEDS A CHECK — computed ${net.toFixed(2)} ac vs stated ${stated} ac.`;
+  }
+  issues.forEach((t) => lines.push(`⚠ ${t}`));
   lines.push('Parts read:');
   (aliq.parts || []).forEach((q) => {
     const ac = q.excepted && q.overlapAcres != null ? q.overlapAcres : q.acres;
